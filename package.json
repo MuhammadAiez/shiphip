@@ -1,0 +1,38 @@
+{
+  "name": "ia-agent-mcp",
+  "version": "1.0.0",
+  "description": "Secure, read-only MCP server that finds new, valid Internet Archive items each day and serves the ones useful to AI agents",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "bin": {
+    "ia-agent-mcp": "dist/server.js",
+    "ia-daily": "dist/daily.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "daily": "node --env-file-if-exists=.env dist/daily.js",
+    "daily:loop": "node --env-file-if-exists=.env dist/daily.js --loop --now",
+    "smoke": "node --env-file-if-exists=.env dist/smoke.js",
+    "test": "npm run build && node --test dist/test/all.test.js",
+    "audit:verify": "node -e \"import('./dist/store.js').then(m=>console.log(new m.Store(process.env.IA_DATA_DIR||'./data').verifyAudit()))\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3"
+  },
+  "keywords": [
+    "mcp",
+    "internet-archive",
+    "archive.org",
+    "wayback",
+    "ai-agents"
+  ]
+}

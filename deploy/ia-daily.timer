@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Internet Archive daily digest once a day
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

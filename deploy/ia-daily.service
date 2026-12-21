@@ -1,0 +1,16 @@
+[Unit]
+Description=Internet Archive daily digest for ia-agent-mcp
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/ia-mcp
+ExecStart=/usr/bin/env node dist/daily.js
+# Hardening: no root, no writes outside the data folder, no new privileges.
+User=iamcp
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/path/to/ia-mcp/data
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET AF_INET6
