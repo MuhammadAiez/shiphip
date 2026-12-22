@@ -9,8 +9,8 @@ Everything here is prepared but **not done**. Each step makes something public, 
 3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
 4. **Publish to npm.**
    - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
-   - Create a GitHub release with tag `v1.1.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
-   - Check `npx -y shiphip --version` prints `1.1.0`.
+   - Create a GitHub release with tag `v1.2.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
+   - Check `npx -y shiphip --version` prints `1.2.0`.
 5. **List in the official MCP Registry** (needs step 4 first):
    ```bash
    mcp-publisher login github     # as MuhammadAiez
@@ -28,7 +28,7 @@ Read-only Internet Archive MCP server: new-item digest, search, item text, Wayba
 
 ### awesome-mcp-servers entry (Search / Data section)
 ```
-- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Read-only Internet Archive and Wayback Machine server: a daily digest of new archive.org items vetted for spam and prompt injection, search, OCR text reading and page history. No API key.
+- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Read-only Internet Archive and Wayback Machine server: a daily digest of new archive.org items vetted for spam and prompt injection, search, OCR text reading, research-paper and TV-caption search, and page diffs. No API key.
 ```
 
 ### Show HN
@@ -37,14 +37,14 @@ Read-only Internet Archive MCP server: new-item digest, search, item text, Wayba
 **Text:**
 About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is a read-only MCP server that scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
 
-Agents can also search the archive, read the text of books and newspapers by byte range, and look up a page's Wayback history. Everything from archive.org is cleaned, length-capped and returned inside a provenance envelope marked untrusted. Requests are limited to archive.org hosts at 1 request per second with backoff, caching and a circuit breaker, and every tool call goes into a hash-chained audit log.
+Agents can also search the archive, read the text of books and newspapers by byte range, search inside research papers, search TV news captions (with a link to the exact moment), and see what changed on a page between two Wayback snapshots. Everything from archive.org is cleaned, length-capped and returned inside a provenance envelope marked untrusted. Requests are limited to archive.org hosts at 1 request per second with backoff, caching and a circuit breaker, and every tool call goes into a hash-chained audit log.
 
 Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
 
 ### Reddit (r/mcp)
 **Title:** I built a read-only Internet Archive MCP server that vets each day's new uploads for agents
 
-**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 10 tools, and a question to the community: "What would you want an agent to do with the archive?"
+**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 13 tools, and a question to the community: "What would you want an agent to do with the archive?"
 
 ### X / LinkedIn
 Your AI agent can now read the Internet Archive safely.
@@ -52,7 +52,8 @@ Your AI agent can now read the Internet Archive safely.
 shiphip is an open-source MCP server that:
 • vets ~50,000 new archive.org items a day (spam, test uploads, prompt injection out)
 • searches the archive and reads book and newspaper text
-• checks Wayback history for any page
+• finds passages inside research papers and quotes from TV news
+• shows what changed on any page between Wayback snapshots
 
 No API key. Read-only. `npx -y shiphip`
 github.com/MuhammadAiez/shiphip
@@ -60,4 +61,4 @@ github.com/MuhammadAiez/shiphip
 ## After launch
 - Watch the weekly live smoke test; archive.org API changes show up there first.
 - Answer issues within a few days for the first month; early responsiveness drives stars.
-- Next features with the most pull (see ROADMAP.md): full-text search inside books, collection browsing, the demo clip.
+- Next features with the most pull (see ROADMAP.md): collection browsing, the demo clip.

@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 export const TOOL_NAME = "shiphip";
 export const REPO_URL = "https://github.com/MuhammadAiez/shiphip";
 

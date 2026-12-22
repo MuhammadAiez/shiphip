@@ -35,6 +35,13 @@ interface RawResponse {
   status: number;
   text: string;
   headers: Headers;
+  finalUrl: string;
+}
+
+export interface ArchivedPage {
+  text: string;
+  contentType: string;
+  finalUrl: string;
 }
 
 export interface TextSlice {
@@ -191,7 +198,7 @@ export class IAClient {
    */
   private async fetchRaw(
     url: string,
-    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean },
+    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean; timeoutMs?: number; allowErrorJson?: boolean },
   ): Promise<RawResponse> {
     this.assertAllowed(url);
     if (Date.now() < this.openUntil) {
@@ -212,14 +219,15 @@ export class IAClient {
         await this.takeToken();
         this.stats.requests++;
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), this.cfg.requestTimeoutMs);
+        const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? this.cfg.requestTimeoutMs);
         let res: Response;
         let text: string | undefined;
         const headers: Record<string, string> = { "User-Agent": this.cfg.userAgent, Accept: opts.accept };
         if (opts.range) headers.Range = opts.range;
         try {
           res = await this.fetchImpl(url, { method: "GET", headers, redirect: "manual", signal: ctrl.signal });
-          if (res.ok || res.status === 206) text = await this.readCapped(res, cap);
+          // Some archive.org APIs explain a bad query in a JSON body on a 400; let callers read it.
+          if (res.ok || res.status === 206 || (opts.allowErrorJson && res.status === 400)) text = await this.readCapped(res, cap);
         } finally {
           clearTimeout(timer);
         }
@@ -241,7 +249,11 @@ export class IAClient {
           if (res.status === 429) this.stats.rateLimited++;
           const ra = Number(res.headers.get("retry-after"));
           const wait = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 120) * 1000 : 1000 * 2 ** attempt;
-          throw Object.assign(new IAHttpError(`archive.org returned ${res.status}`, res.status, true), { wait });
+          const msg =
+            res.status === 429 && new URL(url).hostname === "web.archive.org"
+              ? "The Wayback Machine is limiting requests from this network (429). This is common on cloud servers; try again later or from another network."
+              : `archive.org returned ${res.status}`;
+          throw Object.assign(new IAHttpError(msg, res.status, true), { wait });
         }
         if (text === undefined) {
           await res.body?.cancel().catch(() => undefined);
@@ -249,7 +261,7 @@ export class IAClient {
           throw new IAHttpError(msg, res.status, false);
         }
         this.consecutiveFailures = 0;
-        return { status: res.status, text, headers: res.headers };
+        return { status: res.status, text, headers: res.headers, finalUrl: url };
       } catch (err) {
         lastErr = err;
         const isAbort = err instanceof Error && err.name === "AbortError";
@@ -294,7 +306,7 @@ export class IAClient {
   }
 
   /** GET a JSON document from an allowlisted archive.org URL. */
-  async getJson<T = unknown>(url: string, opts: { cache?: boolean; retries?: number } = {}): Promise<T> {
+  async getJson<T = unknown>(url: string, opts: { cache?: boolean; retries?: number; timeoutMs?: number; allowErrorJson?: boolean } = {}): Promise<T> {
     this.assertAllowed(url);
     const useCache = opts.cache !== false;
     if (useCache) {
@@ -302,14 +314,14 @@ export class IAClient {
       if (hit !== undefined) return hit as T;
     }
     return this.coalesce(`json ${url}`, async () => {
-      const res = await this.fetchRaw(url, { retries: opts.retries, accept: "application/json" });
+      const res = await this.fetchRaw(url, { retries: opts.retries, accept: "application/json", timeoutMs: opts.timeoutMs, allowErrorJson: opts.allowErrorJson });
       let parsed: unknown;
       try {
         parsed = JSON.parse(res.text);
       } catch {
         throw new IAHttpError("archive.org returned a response that is not JSON", res.status, false);
       }
-      if (useCache) this.cacheSet(url, parsed);
+      if (useCache && res.status < 400) this.cacheSet(url, parsed);
       return parsed as T;
     });
   }
@@ -344,6 +356,31 @@ export class IAClient {
         text = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(offset, offset + length));
       }
       const out: TextSlice = { text, total, partial: res.status === 206 };
+      this.cacheSet(key, out);
+      return out;
+    });
+  }
+
+  /**
+   * GET an archived copy of a page from the Wayback Machine (raw "id_" replay, no toolbar).
+   * Only web.archive.org/web/ URLs are allowed, redirects must stay there, and only text
+   * content types are accepted. The live site is never contacted.
+   */
+  async getWaybackPage(url: string, maxBytes = 3 * 1024 * 1024): Promise<ArchivedPage> {
+    const u = this.assertAllowed(url);
+    if (u.hostname !== "web.archive.org" || !u.pathname.startsWith("/web/")) throw new IAHttpError("Only Wayback Machine snapshots can be read");
+    const key = `wb ${url}`;
+    const hit = this.cacheGet(key);
+    if (hit !== undefined) return hit as ArchivedPage;
+    return this.coalesce(key, async () => {
+      const res = await this.fetchRaw(url, { accept: "text/html, text/plain;q=0.9, */*;q=0.1", maxBytes, retries: 2 });
+      const fu = new URL(res.finalUrl);
+      if (fu.hostname !== "web.archive.org" || !fu.pathname.startsWith("/web/")) throw new IAHttpError("Snapshot redirected outside the Wayback Machine");
+      const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+      if (contentType && !/^(text\/|application\/(xhtml\+xml|xml|json))/.test(contentType)) {
+        throw new IAHttpError(`This snapshot is not a text page (${contentType.split(";")[0]})`);
+      }
+      const out: ArchivedPage = { text: res.text, contentType, finalUrl: res.finalUrl };
       this.cacheSet(key, out);
       return out;
     });

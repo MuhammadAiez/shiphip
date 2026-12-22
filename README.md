@@ -2,7 +2,7 @@
 
 **The Internet Archive, made safe and useful for AI agents.**
 
-shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, and look up the history of any web page.
+shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers, find what was said on TV news, and see exactly what changed on any web page.
 
 No API key. No account. Nothing is ever written to archive.org.
 
@@ -17,7 +17,11 @@ No API key. No account. Nothing is ever written to archive.org.
 claude mcp add shiphip -- npx -y shiphip
 ```
 
-Then ask: *"What useful new datasets landed on the Internet Archive today?"* or *"Find 1920s newspaper coverage of early radio on archive.org and quote it."*
+Then ask:
+- *"What useful new datasets landed on the Internet Archive today?"*
+- *"Find papers on climate change and malaria and quote the key passages."*
+- *"What did TV news say about this week's winter storms? Link the clips."*
+- *"What changed on example.com between its last two Wayback snapshots?"*
 
 ## Why shiphip
 
@@ -25,6 +29,8 @@ Then ask: *"What useful new datasets landed on the Internet Archive today?"* or 
 |---|---|---|
 | What's new today, already vetted | Daily digest: spam, test uploads and injection attempts removed, ranked for agents | Page through 50,000 raw items |
 | Read the actual content | `ia_read_text` reads OCR text, subtitles and CSVs by byte range | Download whole files |
+| Research and news | Passages from inside papers, TV caption matches with a link to the exact moment | Separate APIs with undocumented JSON |
+| Page history | `ia_wayback_diff` shows the lines added and removed between two snapshots | Download and compare two pages yourself |
 | Untrusted text | Cleaned, length-capped, injection-flagged, wrapped in a provenance envelope | Goes straight into the model |
 | Being a good citizen | 1 request/s, Retry-After, backoff, cache, shared in-flight requests, circuit breaker, descriptive User-Agent | Easy to get rate-limited or blocked |
 | Your network | Host allowlist; private and internal URLs refused; never fetches the URLs it looks up | Up to you |
@@ -39,9 +45,12 @@ Then ask: *"What useful new datasets landed on the Internet Archive today?"* or 
 | `ia_search` | Search with archive.org query syntax plus media type, collection and date filters | archive.org |
 | `ia_get_item` | Cleaned metadata and file list with direct download links | archive.org |
 | `ia_read_text` | Read a slice of an item's text (OCR, subtitles, CSV, README), paging with `next_offset` | archive.org |
+| `ia_scholar_search` | Search the research papers archive.org holds (PubMed Central, arXiv, DOI-mirrored journals): passages from inside papers, metadata search, or one paper by DOI. `scope=all_texts` searches every digitized book too | archive.org |
+| `ia_tv_search` | Search TV news closed captions (2009 to today): matching caption text, channel, date and a link to the exact moment. Filter by channel and dates | archive.org |
 | `ia_validate_item` | Is this item real, public, downloadable, not spam? Score, reasons, warnings | archive.org |
 | `ia_wayback_check` | Closest Wayback snapshot of a URL | archive.org |
 | `ia_wayback_snapshots` | Captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
+| `ia_wayback_diff` | What changed on a page: lines added and removed between two snapshots (default: the two newest different ones), with a similarity score | web.archive.org |
 | `ia_list_digests` | Saved digests and the last daily run | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
@@ -182,7 +191,7 @@ Every item gets tags such as `dataset`, `machine-readable-text`, `open-license`,
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
 | Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call |
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
-| Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server |
+| Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
 | Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap, per-minute tool-call budget, backoff on 429/5xx honouring `Retry-After`, a circuit breaker, a 15-minute LRU cache, shared in-flight requests, and a descriptive User-Agent as archive.org's bot guidance asks |
 | HTTP transport | Loopback by default; non-loopback binds refuse to start without a 16+ character bearer token; `Host` and `Origin` checks; 1 MB body cap; constant-time token comparison |
 | Bad input | Every argument is checked with zod: identifier pattern, media type enum, date formats, query length and term limits, no leading wildcards |
@@ -225,15 +234,19 @@ All optional, as environment variables (in the `env` block of your client config
 - archive.org's search ignores relative dates such as `now-1day`, so shiphip always sends explicit UTC ranges like `publicdate:[2026-12-19T00:00:00Z TO 2026-12-20T00:00:00Z]`.
 - The Scrape API refuses negated terms (`NOT x`, `-field:x`), so exclusions are applied after the search.
 - archive.org's Changes API would be ideal but needs privileged keys, so it isn't used.
+- Paper full-text and TV caption search use archive.org's search service (`/services/search/beta/page_production/`, backends `fts` and `tvs`, checked live on 2026-12-22). Channel filters go in the query (`creator:CNNW`); dates go in `filter_map`.
+- scholar.archive.org offers web pages, not a data API, and turns away requests from cloud servers, so `ia_scholar_search` searches the same papers where archive.org itself stores them (collection `journals`).
+- The Wayback Machine may answer snapshot reads from cloud servers with a 429 bot limit. `ia_wayback_diff` reports that clearly; it works normally from home and office networks.
 
 ## Project layout
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 10 tools, 3 prompts, resources
+src/server.ts      MCP server: 13 tools, 3 prompts, resources
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
-src/ia.ts          archive.org API calls (scrape, metadata, downloads, Wayback, CDX)
+src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)
+src/diff.ts        page-to-text and Myers line diff for ia_wayback_diff
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning
 src/sanitize.ts    untrusted-text cleaning, injection flags, PII rules

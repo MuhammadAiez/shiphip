@@ -207,10 +207,13 @@ test("MCP: tools are listed and marked read-only", async () => {
     "ia_list_digests",
     "ia_read_text",
     "ia_recent_items",
+    "ia_scholar_search",
     "ia_search",
     "ia_server_status",
+    "ia_tv_search",
     "ia_validate_item",
     "ia_wayback_check",
+    "ia_wayback_diff",
     "ia_wayback_snapshots",
   ]);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false));
@@ -427,7 +430,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 13);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -452,7 +455,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 10);
+    assert.equal(tools.length, 13);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -528,4 +531,151 @@ test("package.json version matches the server version", () => {
   assert.equal(serverJson.name, pkg.mcpName);
   assert.equal(serverJson.version, pkg.version);
   assert.equal(serverJson.packages[0].version, pkg.version);
+});
+
+// ---------- v1.2: Wayback diff, scholar search, TV captions ----------
+import { diffLines, pageToLines } from "../diff.js";
+import { doiToIdentifier } from "../ia.js";
+
+function lcsLen(a: string[], b: string[]): number {
+  const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i]![j] = a[i - 1] === b[j - 1] ? dp[i - 1]![j - 1]! + 1 : Math.max(dp[i - 1]![j]!, dp[i]![j - 1]!);
+  return dp[a.length]![b.length]!;
+}
+
+test("line diff is minimal (matches LCS) on random inputs", () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  for (let t = 0; t < 200; t++) {
+    const a = Array.from({ length: Math.floor(rnd() * 30) }, () => "abcde"[Math.floor(rnd() * 5)]!);
+    const b = Array.from({ length: Math.floor(rnd() * 30) }, () => "abcde"[Math.floor(rnd() * 5)]!);
+    const d = diffLines(a, b);
+    assert.equal(d.unchanged, lcsLen(a, b), `${a.join("")} vs ${b.join("")}`);
+    assert.equal(d.added, b.length - d.unchanged);
+    assert.equal(d.removed, a.length - d.unchanged);
+    // applying the edit script to a gives b
+    const removed = new Set(d.changes.filter((c) => c.op === "removed").map((c) => c.line - 1));
+    const kept = a.filter((_, i) => !removed.has(i));
+    const addedAt = new Map(d.changes.filter((c) => c.op === "added").map((c) => [c.line - 1, c.text]));
+    const rebuilt: string[] = [];
+    let k = 0;
+    for (let j = 0; j < b.length; j++) rebuilt.push(addedAt.has(j) ? addedAt.get(j)! : kept[k++]!);
+    assert.deepEqual(rebuilt, b);
+  }
+  assert.equal(diffLines([], []).similarity, 1);
+  const big = diffLines(Array.from({ length: 3000 }, (_, i) => `a${i}`), Array.from({ length: 3000 }, (_, i) => `b${i}`), 100);
+  assert.equal(big.approximate, true);
+  assert.equal(big.added, 3000);
+});
+
+test("archived pages become clean text lines without scripts or styles", () => {
+  const lines = pageToLines("<html><head><style>x{}</style><script>evil()</script></head><body><p>One &amp; two</p><div>Three&#33;</div></body></html>", "text/html");
+  assert.deepEqual(lines, ["One & two", "Three!"]);
+});
+
+test("DOI maps to archive.org's paper-doi identifier", () => {
+  assert.equal(doiToIdentifier("10.1098/rstl.1751.0090"), "paper-doi-10_1098_rstl_1751_0090");
+  assert.equal(doiToIdentifier(" 10.1038/Nature14539 "), "paper-doi-10_1038_nature14539");
+});
+
+test("MCP: ia_wayback_diff compares the two newest different captures", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const r = (await client.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com" } })) as any;
+  const b = parse(r);
+  assert.equal(b._provenance.trust, "untrusted-public-data");
+  assert.equal(b.data.from.timestamp, "20240101000000");
+  assert.equal(b.data.to.timestamp, "20251201000000");
+  assert.equal(b.data.to.title, "Example Domain (new)");
+  const added = b.data.changes.filter((c: any) => c.op === "added").map((c: any) => c.text);
+  const removed = b.data.changes.filter((c: any) => c.op === "removed").map((c: any) => c.text);
+  assert.ok(added.includes("Price: $12") && removed.includes("Price: $10"));
+  assert.ok(added.includes("Gamma") && removed.includes("Beta"));
+  assert.ok(!JSON.stringify(b).includes("track()"), "scripts are not part of the text");
+  assert.ok(b.data.summary.similarity > 0 && b.data.summary.similarity < 1);
+  assert.ok(b.data.injection_flags.length > 0 && b.data.warnings.length === 1);
+  assert.ok(fake.calls.every((u) => /^https:\/\/(web\.)?archive\.org\//.test(u)), "the live site is never contacted");
+  assert.equal(r.structuredContent.data.summary.added, b.data.summary.added);
+});
+
+test("MCP: ia_wayback_diff follows the nearest-capture redirect and refuses non-text snapshots", async () => {
+  const client = await connect(testConfig());
+  const b = parse(await client.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com", from: "2023", to: "2026" } }));
+  assert.equal(b.data.from.timestamp, "20240101000000");
+  assert.equal(b.data.to.timestamp, "20251201000000");
+  const img = await connect(testConfig(), makeFakeFetch({ snapshotType: "image/png" }).fetchImpl);
+  const r = (await img.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com" } })) as any;
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /not a text page/);
+  const same = (await client.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com", from: "20240101000000", to: "20240101000000" } })) as any;
+  assert.equal(same.isError, true);
+  const priv = (await client.callTool({ name: "ia_wayback_diff", arguments: { url: "http://10.0.0.1/" } })) as any;
+  assert.equal(priv.isError, true);
+});
+
+test("MCP: ia_wayback_diff explains the Wayback bot limit clearly", async () => {
+  const client = await connect(testConfig(), makeFakeFetch({ waybackBlocked: true }).fetchImpl);
+  const r = (await client.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com" } })) as any;
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /limiting requests from this network/);
+});
+
+test("MCP: ia_tv_search returns clips with caption matches, channel and date filters", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const r = (await client.callTool({ name: "ia_tv_search", arguments: { query: '"climate change"', channel: "cnnw", from: "2026-01-01", to: "2026-12-31", sort: "newest" } })) as any;
+  const b = parse(r);
+  assert.equal(b.total_matches, 366552);
+  assert.equal(b.data.length, 1, "hits with an unsafe identifier are dropped");
+  const c = b.data[0];
+  assert.equal(c.channel, "CNNW");
+  assert.equal(c.date, "2026-12-21");
+  assert.equal(c.clip_url, "https://archive.org/details/CNNW_20261221_230000_Example_Show/start/1576/end/1636");
+  assert.equal(c.start_sec, 1576);
+  assert.match(c.caption_match, /«climate change»/);
+  assert.doesNotMatch(c.caption_match, /<b>/);
+  assert.match(c.thumbnail_url, /^https:\/\/archive\.org\/download\//);
+  const sent = new URL(fake.calls.find((u) => u.includes("page_production"))!);
+  assert.equal(sent.searchParams.get("service_backend"), "tvs");
+  assert.equal(sent.searchParams.get("user_query"), '("climate change") AND creator:CNNW');
+  assert.deepEqual(JSON.parse(sent.searchParams.get("filter_map")!), { date: { "2026-01-01": "gte", "2026-12-31": "lte" } });
+  assert.equal(sent.searchParams.get("sort"), "date:desc");
+  assert.ok(!JSON.stringify(b).includes("1.2.3.4"), "archive.org's session details are not passed on");
+  const bad = (await client.callTool({ name: "ia_tv_search", arguments: { query: "(((" } })) as any;
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /refused the query/);
+  const badCh = (await client.callTool({ name: "ia_tv_search", arguments: { query: "x", channel: "CNN W; drop" } })) as any;
+  assert.equal(badCh.isError, true);
+});
+
+test("MCP: ia_scholar_search finds passages inside papers, by metadata, and by DOI", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const full = parse(await client.callTool({ name: "ia_scholar_search", arguments: { query: '"climate change"', year_from: 2010, year_to: 2020 } }));
+  assert.equal(full.mode, "fulltext");
+  const p = full.data[0];
+  assert.equal(p.identifier, "pubmed-PMC3605364");
+  assert.equal(p.year, 2013);
+  assert.equal(p.original_source, "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3605364");
+  assert.match(p.matches[0], /«Climate Change»/);
+  const fq = new URL(fake.calls.find((u) => u.includes("service_backend=fts"))!).searchParams.get("user_query");
+  assert.equal(fq, '("climate change") AND collection:journals AND year:[2010 TO 2020]');
+
+  const meta = parse(await client.callTool({ name: "ia_scholar_search", arguments: { query: "monsoon", fulltext: false } }));
+  assert.equal(meta.mode, "metadata");
+  assert.equal(meta.data[0].identifier, "arxiv-1609.08515");
+  const mq = new URL(fake.calls.find((u) => u.includes("advancedsearch"))!);
+  assert.equal(mq.searchParams.get("q"), "(monsoon) AND collection:journals");
+  assert.ok(mq.searchParams.getAll("fl[]").includes("identifier"));
+
+  const doi = parse(await client.callTool({ name: "ia_scholar_search", arguments: { doi: "10.1098/rstl.1751.0090" } }));
+  assert.equal(doi.data.found, true);
+  assert.equal(doi.data.identifier, "paper-doi-10_1098_rstl_1751_0090");
+  const missing = parse(await client.callTool({ name: "ia_scholar_search", arguments: { doi: "10.9999/none" } }));
+  assert.equal(missing.data.found, false);
+
+  const none = (await client.callTool({ name: "ia_scholar_search", arguments: {} })) as any;
+  assert.equal(none.isError, true);
+  const badDoi = (await client.callTool({ name: "ia_scholar_search", arguments: { doi: "not-a-doi" } })) as any;
+  assert.equal(badDoi.isError, true);
 });

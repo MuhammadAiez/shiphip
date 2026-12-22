@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+### Added
+- `ia_wayback_diff`: what changed on a page between two Wayback snapshots, as added and removed lines with a similarity score. Defaults to the two newest captures whose content differs. Reads only archived copies, only text.
+- `ia_scholar_search`: search the research papers the Internet Archive holds (PubMed Central, arXiv, DOI-mirrored journals and more). Full-text mode returns passages from inside the papers; metadata mode ranks by relevance; `doi` finds one paper's archived copy; `scope=all_texts` searches every digitized text, books included.
+- `ia_tv_search`: search TV News Archive closed captions with channel, date and sort filters; each clip links to the exact moment on archive.org.
+- Live smoke test covers the three new tools.
+
+### Changed
+- Clearer error when the Wayback Machine rate-limits a network (429).
+- Prompts mention the new tools.
+- License holder is MuhammadAiez.
+
 ## 1.1.0 (2026-12-22)
 
 ### Added

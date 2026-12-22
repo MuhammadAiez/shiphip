@@ -35,7 +35,9 @@ archive.org's APIs. **Done** items shipped in v1.1.0.
 |---|---|
 | Agents could find items but not read them | **Done:** `ia_read_text` reads OCR text, subtitles, CSV and similar by byte range, with paging |
 | Tool descriptions didn't say when to use which tool | **Done:** descriptions and server instructions name the first call for each job |
-| Full-text search inside books | Next: archive.org's full-text search API, once its stability is checked live |
+| Full-text search inside books | **Done (1.2.0):** `ia_scholar_search` with `scope=all_texts` |
+| Research papers and TV news | **Done (1.2.0):** `ia_scholar_search` (passages from inside papers, DOI lookup) and `ia_tv_search` (caption matches with links to the moment) |
+| What changed on a page | **Done (1.2.0):** `ia_wayback_diff` |
 | Collection browsing (top items of a collection) | Next: `ia_collection` tool on the scrape API with `collection:` and sort by downloads |
 | Digest diffing (what's new since my last look) | Later: per-client cursor passed as a tool argument (the spec's stateless pattern) |
 

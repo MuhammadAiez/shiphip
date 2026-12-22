@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 10) throw new Error(`expected 10 tools, got ${tools.length}`);
+    if (tools.length !== 13) throw new Error(`expected 13 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -99,6 +99,36 @@ export async function smokeMain(): Promise<void> {
     const b = body(await client.callTool({ name: "ia_read_text", arguments: { identifier: bookId, max_bytes: 2000 } }));
     if (!b.data.text) throw new Error("empty text");
     console.log(`      ${bookId}: ${b.data.file}, ${b.data.bytes_returned} of ${b.data.total_bytes ?? "?"} bytes; next_offset=${b.data.next_offset}`);
+  });
+
+  await step("ia_scholar_search (full text inside papers)", async () => {
+    const b = body(await client.callTool({ name: "ia_scholar_search", arguments: { query: '"climate change" AND malaria', year_from: 2005, year_to: 2024, limit: 3 } }));
+    if (!b.data.length) throw new Error("no papers found");
+    console.log(`      ${b.total_matches} matches; top: ${b.data[0].title} (${b.data[0].year}); passage: ${String(b.data[0].matches[0] ?? "").slice(0, 80)}`);
+  });
+
+  await step("ia_scholar_search (metadata and DOI)", async () => {
+    const m = body(await client.callTool({ name: "ia_scholar_search", arguments: { query: "monsoon", fulltext: false, limit: 3 } }));
+    if (!m.data.length) throw new Error("no papers by metadata");
+    const d = body(await client.callTool({ name: "ia_scholar_search", arguments: { doi: "10.1098/rstl.1751.0090" } }));
+    if (!d.data.found) throw new Error("known DOI-mirrored paper not found");
+    console.log(`      metadata: ${m.total_matches} matches; DOI: ${d.data.identifier}`);
+  });
+
+  await step("ia_tv_search (captions, one channel, this year)", async () => {
+    const b = body(await client.callTool({ name: "ia_tv_search", arguments: { query: '"climate change"', channel: "CNNW", from: "2024-01-01", sort: "newest", limit: 3 } }));
+    if (!b.data.length) throw new Error("no clips found");
+    console.log(`      ${b.total_matches} clips; newest: ${b.data[0].title}; "${String(b.data[0].caption_match).slice(0, 80)}"`);
+  });
+
+  await step("ia_wayback_diff (example.com)", async () => {
+    const r = (await client.callTool({ name: "ia_wayback_diff", arguments: { url: "example.com" } })) as { isError?: boolean; content: { text: string }[] };
+    if (r.isError && /limiting requests from this network/.test(r.content[0]?.text ?? "")) {
+      console.log("      SKIP: the Wayback Machine limits snapshot reads from this network (common on cloud CI); the tool reported it clearly");
+      return;
+    }
+    const b = body(r);
+    console.log(`      ${b.data.from.timestamp} -> ${b.data.to.timestamp}: +${b.data.summary.added} -${b.data.summary.removed} lines, similarity ${b.data.summary.similarity}`);
   });
 
   await step("ia_wayback_check (example.com)", async () => {

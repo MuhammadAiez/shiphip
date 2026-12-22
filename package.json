@@ -1,11 +1,11 @@
 {
   "name": "shiphip",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "mcpName": "io.github.MuhammadAiez/shiphip",
   "description": "Secure, read-only Internet Archive MCP server for AI agents: daily digest of new useful items, search, item text, and Wayback Machine lookups. No API key.",
   "type": "module",
   "license": "MIT",
-  "author": "Zing (https://github.com/MuhammadAiez)",
+  "author": "MuhammadAiez (https://github.com/MuhammadAiez)",
   "homepage": "https://github.com/MuhammadAiez/shiphip#readme",
   "repository": {
     "type": "git",

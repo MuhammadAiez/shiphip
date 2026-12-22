@@ -1,6 +1,7 @@
 import { IAClient, IAHttpError } from "./http.js";
 import { SEARCH_FIELDS, assessDeep, assessSummary, summarizeSearchDoc, type Assessment, type DeepItem, type ItemSummary } from "./quality.js";
 import { cleanText, cleanBody, looksLikeInjection } from "./sanitize.js";
+import { diffLines, pageTitle, pageToLines, type LineChange } from "./diff.js";
 import { isoNoMs, quoteTerm } from "./validate.js";
 import type { MediaType } from "./config.js";
 
@@ -201,6 +202,247 @@ export class InternetArchive {
       text,
     };
   }
+
+  /**
+   * archive.org's newer search service ("page production"). Backends used here, checked
+   * live on 2026-12-22: tvs (TV news closed captions) and fts (full text of texts).
+   */
+  async pageSearch(backend: "tvs" | "fts", userQuery: string, opts: { hitsPerPage: number; page?: number; filterMap?: Record<string, Record<string, string>>; sort?: string; timeoutMs?: number }) {
+    const url = IAClient.buildUrl("archive.org", "/services/search/beta/page_production/", {
+      service_backend: backend,
+      user_query: userQuery,
+      hits_per_page: opts.hitsPerPage,
+      page: opts.page && opts.page > 1 ? opts.page : undefined,
+      filter_map: opts.filterMap ? JSON.stringify(opts.filterMap) : undefined,
+      sort: opts.sort,
+    });
+    const res = await this.client.getJson<PageProductionResponse>(url, { timeoutMs: opts.timeoutMs, retries: 1, allowErrorJson: true });
+    const errs = res?.response?.errors ?? [];
+    if (errs.length || res?.response?.header?.succeeded === false) {
+      const msg = errs.map((e) => cleanText(e?.message, 160)).filter(Boolean).join("; ") || "search failed";
+      throw new IAHttpError(`archive.org search refused the query: ${msg}`);
+    }
+    const hits = res?.response?.body?.hits;
+    return { total: typeof hits?.total === "number" ? hits.total : 0, hits: Array.isArray(hits?.hits) ? hits!.hits : [] };
+  }
+
+  /** Search TV news closed captions. Returns clips with the matching caption text. */
+  async tvSearch(f: { query: string; channel?: string; from?: string; to?: string; sort: "relevance" | "newest" | "oldest"; limit: number; page: number }) {
+    const q = `(${f.query})${f.channel ? ` AND creator:${f.channel}` : ""}`;
+    const date: Record<string, string> = {};
+    if (f.from) date[f.from] = "gte";
+    if (f.to) date[f.to] = "lte";
+    const { total, hits } = await this.pageSearch("tvs", q, {
+      hitsPerPage: f.limit,
+      page: f.page,
+      filterMap: Object.keys(date).length ? { date } : undefined,
+      sort: f.sort === "newest" ? "date:desc" : f.sort === "oldest" ? "date:asc" : undefined,
+    });
+    return { total, clips: hits.map(tvClip).filter((c): c is TvClip => c !== null) };
+  }
+
+  /**
+   * Search scholarly papers that the Internet Archive itself holds (collection "journals":
+   * PubMed Central, arXiv, DOI-mirrored papers, ChinaXiv and more, the same corpus behind
+   * scholar.archive.org). fulltext=true searches inside the papers and returns matching passages.
+   */
+  async scholarSearch(f: { query: string; fulltext: boolean; yearFrom?: number; yearTo?: number; scope: "papers" | "all_texts"; limit: number }) {
+    const years = f.yearFrom || f.yearTo ? ` AND year:[${f.yearFrom ?? 1000} TO ${f.yearTo ?? 2100}]` : "";
+    const scope = f.scope === "papers" ? " AND collection:journals" : "";
+    if (f.fulltext) {
+      // Full-text search can take tens of seconds on a cold query, so it gets a longer timeout.
+      const { total, hits } = await this.pageSearch("fts", `(${f.query})${scope}${years}`, { hitsPerPage: f.limit, timeoutMs: 60_000 });
+      return { total, mode: "fulltext" as const, papers: hits.map(paperHit).filter((p): p is Paper => p !== null) };
+    }
+    // Metadata search uses the advanced search API, which ranks by relevance (the scrape API can't).
+    const q = `(${f.query})${f.scope === "papers" ? " AND collection:journals" : " AND mediatype:texts"}${years}`;
+    const u = new URL(IAClient.buildUrl("archive.org", "/advancedsearch.php", { q, rows: f.limit, page: 1, output: "json" }));
+    for (const fl of SEARCH_FIELDS) u.searchParams.append("fl[]", fl);
+    const res = await this.client.getJson<{ response?: { numFound?: number; docs?: Record<string, unknown>[] }; error?: string }>(u.toString());
+    if (res && typeof res.error === "string") throw new IAHttpError(`archive.org search error: ${cleanText(res.error, 200)}`);
+    const docs = res?.response?.docs ?? [];
+    return {
+      total: res?.response?.numFound ?? docs.length,
+      mode: "metadata" as const,
+      papers: docs.map((d) => {
+        const item = summarizeSearchDoc(d);
+        const a = assessSummary(item);
+        return {
+          identifier: item.identifier,
+          title: item.title,
+          creators: item.creator ? [item.creator] : [],
+          year: Number(item.date.slice(0, 4)) || null,
+          collections: item.collections,
+          url: item.url,
+          original_source: "",
+          file: "",
+          matches: [] as string[],
+          injection_flags: a.injection_flags,
+        };
+      }),
+    };
+  }
+
+  /** Find the archive.org copy of a paper by DOI (items named paper-doi-...). */
+  async paperByDoi(doi: string) {
+    const id = doiToIdentifier(doi);
+    const { item, assessment } = await this.validate(id);
+    return { doi, identifier: id, found: item !== null, item, assessment };
+  }
+
+  /**
+   * Compare two Wayback snapshots of a page as text. Without timestamps, uses the two newest
+   * captures whose content differs. Only archived copies are read; the live site is never contacted.
+   */
+  async waybackDiff(lookupUrl: string, opts: { from?: string; to?: string; maxChanges: number }): Promise<WaybackDiff> {
+    let fromTs = opts.from;
+    let toTs = opts.to;
+    let original = lookupUrl;
+    if (!fromTs || !toTs) {
+      // Newest distinct-content captures (up to `to` when given), newest first.
+      const caps = await this.cdx(lookupUrl, { limit: 8, matchType: "exact", onlyOk: true, collapseDigest: true, to: toTs });
+      if (caps.length && caps[0]!.original) original = caps[0]!.original;
+      if (!toTs) toTs = caps[0]?.timestamp;
+      if (!fromTs) fromTs = caps.find((c) => c.timestamp !== toTs && c.digest !== caps[0]?.digest)?.timestamp ?? caps.find((c) => c.timestamp !== toTs)?.timestamp;
+      if (!toTs || !fromTs) throw new IAHttpError("The Wayback Machine has fewer than two different captures of this URL, so there is nothing to compare");
+    }
+    if (fromTs === toTs) throw new IAHttpError("from and to are the same snapshot");
+    if (fromTs > toTs) [fromTs, toTs] = [toTs, fromTs];
+    const snap = (ts: string) => `https://web.archive.org/web/${ts}id_/${original}`;
+    const [oldPage, newPage] = await Promise.all([this.client.getWaybackPage(snap(fromTs)), this.client.getWaybackPage(snap(toTs))]);
+    const tsOf = (u: string, fallback: string) => /\/web\/(\d{1,14})/.exec(new URL(u).pathname)?.[1] ?? fallback;
+    const oldLines = pageToLines(oldPage.text, oldPage.contentType);
+    const newLines = pageToLines(newPage.text, newPage.contentType);
+    const d = diffLines(oldLines, newLines);
+    const changes = d.changes.slice(0, opts.maxChanges);
+    const oldTs = tsOf(oldPage.finalUrl, fromTs);
+    const newTs = tsOf(newPage.finalUrl, toTs);
+    return {
+      url: original,
+      from: { timestamp: oldTs, snapshot_url: `https://web.archive.org/web/${oldTs}/${original}`, title: pageTitle(oldPage.text), lines: oldLines.length },
+      to: { timestamp: newTs, snapshot_url: `https://web.archive.org/web/${newTs}/${original}`, title: pageTitle(newPage.text), lines: newLines.length },
+      summary: { added: d.added, removed: d.removed, unchanged: d.unchanged, similarity: d.similarity, identical: d.added + d.removed === 0, approximate: d.approximate },
+      changes,
+      changes_truncated: d.changes.length > changes.length ? d.changes.length - changes.length : 0,
+      injection_flags: looksLikeInjection(changes.filter((c) => c.op === "added").map((c) => c.text).join("\n")),
+    };
+  }
+}
+
+interface PageProductionResponse {
+  response?: {
+    header?: { succeeded?: boolean };
+    errors?: { message?: string }[];
+    body?: { hits?: { total?: number; returned?: number; hits?: PageHit[] } } | null;
+  };
+}
+
+interface PageHit {
+  hit_type?: string;
+  fields?: Record<string, unknown>;
+  highlight?: { text?: unknown[] };
+}
+
+export interface TvClip {
+  identifier: string;
+  title: string;
+  channel: string;
+  date: string;
+  language: string;
+  clip_url: string;
+  start_sec: number | null;
+  end_sec: number | null;
+  caption_match: string;
+  thumbnail_url: string;
+  subjects: string[];
+  injection_flags: string[];
+}
+
+export interface Paper {
+  identifier: string;
+  title: string;
+  creators: string[];
+  year: number | null;
+  collections: string[];
+  url: string;
+  original_source: string;
+  file: string;
+  matches: string[];
+  injection_flags: string[];
+}
+
+/** archive.org marks search matches as {{{word}}}; show them as «word». */
+function highlights(h: PageHit, maxEach = 400, maxCount = 5): string[] {
+  const arr = Array.isArray(h.highlight?.text) ? h.highlight!.text : [];
+  return arr
+    .slice(0, maxCount)
+    .map((t) => cleanText(String(t).replace(/\{\{\{/g, "«").replace(/\}\}\}/g, "»"), maxEach))
+    .filter(Boolean);
+}
+
+function first(v: unknown): string {
+  return cleanText(Array.isArray(v) ? v[0] : v, 200);
+}
+
+function tvClip(h: PageHit): TvClip | null {
+  const f = h.fields ?? {};
+  const id = cleanText(f.identifier, 120);
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(id)) return null;
+  const href = typeof f.__href__ === "string" ? f.__href__ : "";
+  const m = /^\/details\/[A-Za-z0-9_.-]+\/start\/(\d+)\/end\/(\d+)/.exec(href);
+  const img = typeof f.__img__ === "string" && /^\/download\/[A-Za-z0-9_.\/-]+\.jpg$/.test(f.__img__) ? `https://archive.org${f.__img__}` : "";
+  const caption = highlights(h, 600, 3).join(" … ") || cleanText(f.cc_excerpt, 400);
+  return {
+    identifier: id,
+    title: cleanText(f.title, 200),
+    channel: first(f.creator),
+    date: cleanText(f.date, 25).slice(0, 10),
+    language: first(f.language),
+    clip_url: m ? `https://archive.org/details/${id}/start/${m[1]}/end/${m[2]}` : `https://archive.org/details/${id}`,
+    start_sec: m ? Number(m[1]) : null,
+    end_sec: m ? Number(m[2]) : null,
+    caption_match: caption,
+    thumbnail_url: img,
+    subjects: (Array.isArray(f.subject) ? f.subject : []).slice(0, 8).map((s) => cleanText(s, 60)).filter(Boolean),
+    injection_flags: looksLikeInjection(caption, cleanText(f.title, 200)),
+  };
+}
+
+function paperHit(h: PageHit): Paper | null {
+  const f = h.fields ?? {};
+  const id = cleanText(f.identifier, 120);
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(id)) return null;
+  const creators = (Array.isArray(f.creator) ? f.creator : f.creator ? [f.creator] : []).slice(0, 5).map((c) => cleanText(c, 200)).filter(Boolean);
+  const src = typeof f.source === "string" && /^https?:\/\/[^\s]{4,300}$/.test(f.source) ? f.source.replace(/^http:/, "https:") : "";
+  const matches = highlights(h);
+  const title = cleanText(f.title, 300);
+  return {
+    identifier: id,
+    title,
+    creators,
+    year: typeof f.year === "number" ? f.year : null,
+    collections: (Array.isArray(f.collection) ? f.collection : []).slice(0, 5).map((c) => cleanText(c, 60)),
+    url: `https://archive.org/details/${id}`,
+    original_source: src,
+    file: cleanText(f.file_basename, 200),
+    matches,
+    injection_flags: looksLikeInjection(title, ...matches),
+  };
+}
+
+/** 10.1098/rstl.1751.0090 -> paper-doi-10_1098_rstl_1751_0090 (archive.org's naming, checked 2026-12-22). */
+export function doiToIdentifier(doi: string): string {
+  return `paper-doi-${doi.trim().toLowerCase().replace(/[^a-z0-9-]/g, "_")}`.slice(0, 100);
+}
+
+export interface WaybackDiff {
+  url: string;
+  from: { timestamp: string; snapshot_url: string; title: string; lines: number };
+  to: { timestamp: string; snapshot_url: string; title: string; lines: number };
+  summary: { added: number; removed: number; unchanged: number; similarity: number; identical: boolean; approximate: boolean };
+  changes: LineChange[];
+  changes_truncated: number;
+  injection_flags: string[];
 }
 
 const TEXT_EXT_RE = /\.(txt|md|csv|tsv|json|jsonl|xml|srt|vtt|ya?ml|html?)$/i;
