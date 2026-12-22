@@ -1,0 +1,37 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MuhammadAiez/shiphip",
+  "title": "shiphip: Internet Archive for agents",
+  "description": "Read-only Internet Archive MCP server: new-item digest, search, item text, Wayback. No API key.",
+  "repository": {
+    "url": "https://github.com/MuhammadAiez/shiphip",
+    "source": "github"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "shiphip",
+      "version": "1.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "IA_DATA_DIR",
+          "description": "Folder for daily digests, state and the audit log (default: your user data folder)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "IA_CONTACT",
+          "description": "Contact URL or inbox added to the User-Agent so archive.org can reach the operator",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

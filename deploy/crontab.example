@@ -1,3 +1,6 @@
 # Run the daily Internet Archive job at 02:15 UTC every day.
-# Edit the paths, then install with:  crontab -e
-15 2 * * * cd /path/to/ia-mcp && /usr/bin/env node dist/daily.js >> data/daily.log 2>&1
+# Use the same IA_DATA_DIR as your MCP client config (or leave both unset to use ~/.local/share/shiphip).
+# Install with:  crontab -e
+15 2 * * * IA_DATA_DIR=$HOME/.local/share/shiphip /usr/bin/env npx -y shiphip daily >> $HOME/.local/share/shiphip/daily.log 2>&1
+# From a git checkout instead of npm:
+# 15 2 * * * cd /path/to/shiphip && /usr/bin/env node dist/cli.js daily >> /path/to/shiphip/daily.log 2>&1

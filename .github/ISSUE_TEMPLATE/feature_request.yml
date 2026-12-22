@@ -1,0 +1,14 @@
+name: Feature request
+description: A tool, filter or archive.org API you'd like agents to have
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What should an agent be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: api
+    attributes:
+      label: archive.org API involved (if you know)

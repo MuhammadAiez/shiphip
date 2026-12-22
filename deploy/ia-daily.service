@@ -1,16 +1,22 @@
 [Unit]
-Description=Internet Archive daily digest for ia-agent-mcp
+Description=shiphip: Internet Archive daily digest
 After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/path/to/ia-mcp
-ExecStart=/usr/bin/env node dist/daily.js
-# Hardening: no root, no writes outside the data folder, no new privileges.
-User=iamcp
+WorkingDirectory=/opt/shiphip
+Environment=IA_DATA_DIR=/var/lib/shiphip
+ExecStart=/usr/bin/env node dist/cli.js daily
+# Hardening: own user, no writes outside the data folder, no new privileges.
+User=shiphip
+StateDirectory=shiphip
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/path/to/ia-mcp/data
+ReadWritePaths=/var/lib/shiphip
 PrivateTmp=true
+PrivateDevices=true
 RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallFilter=@system-service

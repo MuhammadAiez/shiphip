@@ -1,0 +1,29 @@
+name: Live smoke test
+
+# Calls every tool against the real archive.org (about 60 polite requests at 1 request/s).
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "package.json", "package-lock.json"]
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC: catches archive.org API changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IA_CONTACT: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node dist/cli.js smoke

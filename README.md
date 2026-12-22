@@ -1,125 +1,206 @@
-# ia-agent-mcp
+# shiphip
 
-A secure, read-only MCP server that watches the Internet Archive (archive.org) for new items every day, checks that they are real and usable, and serves the useful ones to AI agents. It also gives agents Wayback Machine lookups.
+**The Internet Archive, made safe and useful for AI agents.**
 
-- **Daily job:** scans everything made public on archive.org since the last run (about 45,000 to 52,000 items a day), drops spam, test uploads and items with no real metadata, scores the rest for usefulness to agents, deep-checks the best ones with the metadata API, and saves a ranked digest.
-- **Live tools:** search, newest items, item details, validity checks and Wayback lookups, all through 9 read-only MCP tools.
-- **Security first:** host allowlist, rate limits, strict input validation, untrusted-content handling, no secrets, and a tamper-evident audit log.
+shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, and look up the history of any web page.
 
-No API key or archive.org account is needed. Everything it reads is public.
+No API key. No account. Nothing is ever written to archive.org.
 
-## Requirements
-
-- Node.js 22.9 or newer
-- Internet access to `archive.org` and `web.archive.org`
-
-## Setup
+[![CI](https://github.com/MuhammadAiez/shiphip/actions/workflows/ci.yml/badge.svg)](https://github.com/MuhammadAiez/shiphip/actions/workflows/ci.yml)
+[![Live smoke test](https://github.com/MuhammadAiez/shiphip/actions/workflows/live-smoke.yml/badge.svg)](https://github.com/MuhammadAiez/shiphip/actions/workflows/live-smoke.yml)
+[![npm](https://img.shields.io/npm/v/shiphip)](https://www.npmjs.com/package/shiphip)
+![Node 22+](https://img.shields.io/badge/node-%E2%89%A522.9-339933)
+![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20Streamable%20HTTP-6f42c1)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```bash
-git clone https://github.com/MuhammadAiez/shiphip.git
-cd shiphip
-npm install
-npm run build
-cp .env.example .env    # optional: set IA_CONTACT so archive.org can identify your bot
-npm test                # 21 offline tests
-npm run smoke           # live check against archive.org (about 1 to 2 minutes)
+claude mcp add shiphip -- npx -y shiphip
 ```
 
-## The tools
+Then ask: *"What useful new datasets landed on the Internet Archive today?"* or *"Find 1920s newspaper coverage of early radio on archive.org and quote it."*
+
+## Why shiphip
+
+| | shiphip | Calling the raw archive.org APIs |
+|---|---|---|
+| What's new today, already vetted | Daily digest: spam, test uploads and injection attempts removed, ranked for agents | Page through 50,000 raw items |
+| Read the actual content | `ia_read_text` reads OCR text, subtitles and CSVs by byte range | Download whole files |
+| Untrusted text | Cleaned, length-capped, injection-flagged, wrapped in a provenance envelope | Goes straight into the model |
+| Being a good citizen | 1 request/s, Retry-After, backoff, cache, shared in-flight requests, circuit breaker, descriptive User-Agent | Easy to get rate-limited or blocked |
+| Your network | Host allowlist; private and internal URLs refused; never fetches the URLs it looks up | Up to you |
+| Accountability | Hash-chained audit log of every tool call (arguments stored only as a hash) | None |
+
+## Tools
 
 | Tool | What it does | Network |
 |---|---|---|
-| `ia_daily_digest` | Reads today's vetted digest (filters: score, media type, tag, deep-checked only) | none (local file) |
-| `ia_list_digests` | Lists saved digests and the last daily run | none |
-| `ia_recent_items` | Live new items from the last 1 to 72 hours, sampled evenly across the window, scored and filtered. `deep_check` verifies the top 10 | archive.org |
+| `ia_daily_digest` | Today's vetted new items. Filters: score, media type, tag, deep-checked only | none (local file) |
+| `ia_recent_items` | Live new items from the last 1 to 72 hours, sampled across the window, scored and filtered | archive.org |
 | `ia_search` | Search with archive.org query syntax plus media type, collection and date filters | archive.org |
 | `ia_get_item` | Cleaned metadata and file list with direct download links | archive.org |
+| `ia_read_text` | Read a slice of an item's text (OCR, subtitles, CSV, README), paging with `next_offset` | archive.org |
 | `ia_validate_item` | Is this item real, public, downloadable, not spam? Score, reasons, warnings | archive.org |
 | `ia_wayback_check` | Closest Wayback snapshot of a URL | archive.org |
-| `ia_wayback_snapshots` | Newest captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
-| `ia_server_status` | Request counts, retries, limits, last daily run, audit-log integrity | none |
+| `ia_wayback_snapshots` | Captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
+| `ia_list_digests` | Saved digests and the last daily run | none |
+| `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
-Resource: `ia://digest/latest` gives the top 50 items of the newest digest.
+Every tool is marked read-only, declares an output schema and returns structured content as well as text.
 
-### How "useful to agents" is scored (0 to 100)
+**Prompts** (slash commands in Claude and other clients): `whats_new_for_agents`, `research_in_archive`, `page_history`.
 
-Points for: machine-readable text (DjVuTXT, Text PDF, EPUB, HTML, hOCR), dataset formats (CSV, JSON, Parquet, SQLite), open licenses (Creative Commons, public domain, OSI), a real title, description, creator, subjects and language, code or software, and web archives (WARC).
+**Resources:** `ia://digest/latest`, `ia://digest/{date}`, `ia://item/{identifier}`.
 
-Marked **invalid** and never kept: spam words, adult spam, link-farm descriptions, `test_collection` uploads (archive.org deletes them after about 30 days), dark or deleted items, items with no downloadable files.
+## Install
 
-Every item gets **tags** such as `dataset`, `machine-readable-text`, `open-license`, `code`, `web-archive`, `government`, `academic`, `news`, `historical`, so an agent can ask for exactly what it needs.
+Needs [Node.js](https://nodejs.org) 22.9 or newer. Every client below runs the same command: `npx -y shiphip`.
 
-## The daily job
-
-```bash
-npm run daily              # one run: everything since the last run (first run: last 24 hours)
-npm run daily -- --date 2026-12-19   # rebuild the digest for one whole UTC day
-npm run daily:loop         # stays running: runs now, then every day at IA_DAILY_HOUR_UTC
-```
-
-Output in `data/digests/`: `YYYY-MM-DD.json` (what the tools read) and `YYYY-MM-DD.md` (top 100 for humans). The job remembers where it stopped (`data/state.json`), never looks back more than 72 hours, merges several runs on the same day, and uses a lock file so two runs can't overlap.
-
-A full day's run makes about 50 search requests plus up to 150 metadata requests at 1 request per second, so it takes about 3 to 4 minutes.
-
-Scheduling options (pick one), with examples in `deploy/`:
-
-- **Linux/macOS cron:** `deploy/crontab.example`
-- **Linux systemd (hardened):** `deploy/ia-daily.service` + `deploy/ia-daily.timer`
-- **Windows Task Scheduler:** `deploy/windows-task.ps1`
-- **Built-in scheduler:** `npm run daily:loop` under pm2, Docker or a service manager
-
-## Add it to an MCP client
-
-Build first, then point the client at `dist/server.js` with an absolute path.
-
-**Claude Code**
+<details open>
+<summary><b>Claude Code</b></summary>
 
 ```bash
-claude mcp add internet-archive -e IA_DATA_DIR=/abs/path/ia-mcp/data -- node /abs/path/ia-mcp/dist/server.js
+claude mcp add shiphip -- npx -y shiphip
 ```
+</details>
 
-**Claude Desktop, Cursor and other JSON configs**
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+Settings → Developer → Edit Config, then add:
 
 ```json
 {
   "mcpServers": {
-    "internet-archive": {
-      "command": "node",
-      "args": ["/abs/path/ia-mcp/dist/server.js"],
-      "env": {
-        "IA_DATA_DIR": "/abs/path/ia-mcp/data",
-        "IA_CONTACT": "https://github.com/your-name/ia-agent-mcp"
-      }
-    }
+    "shiphip": { "command": "npx", "args": ["-y", "shiphip"] }
   }
 }
 ```
 
-Use the same `IA_DATA_DIR` for the server and the daily job so the digest tools see the job's output.
+On Windows, if Claude Desktop can't find `npx`, use `"command": "cmd", "args": ["/c", "npx", "-y", "shiphip"]`.
+</details>
+
+<details>
+<summary><b>Cursor</b> (<code>~/.cursor/mcp.json</code>) and <b>Windsurf</b> (<code>mcp_config.json</code>)</summary>
+
+```json
+{
+  "mcpServers": {
+    "shiphip": { "command": "npx", "args": ["-y", "shiphip"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>VS Code</b> (<code>.vscode/mcp.json</code>)</summary>
+
+```json
+{
+  "servers": {
+    "shiphip": { "type": "stdio", "command": "npx", "args": ["-y", "shiphip"] }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>OpenAI Codex CLI</b> (<code>~/.codex/config.toml</code>)</summary>
+
+```toml
+[mcp_servers.shiphip]
+command = "npx"
+args = ["-y", "shiphip"]
+```
+</details>
+
+<details>
+<summary><b>Any client over HTTP</b></summary>
+
+```bash
+npx -y shiphip serve --http            # http://127.0.0.1:8787/mcp
+```
+
+The HTTP transport is stateless Streamable HTTP. It listens on 127.0.0.1 by default and checks `Host` and `Origin` against DNS rebinding. To expose it, set a token: `IA_HTTP_TOKEN=<long random secret> npx -y shiphip serve --http --host 0.0.0.0`; clients then send `Authorization: Bearer <secret>`.
+
+With Docker: `docker build -t shiphip . && docker run -e IA_HTTP_TOKEN=<secret> -p 8787:8787 -v shiphip-data:/data shiphip`
+</details>
+
+<details>
+<summary><b>From source</b></summary>
+
+```bash
+git clone https://github.com/MuhammadAiez/shiphip.git
+cd shiphip
+npm ci
+npm test                 # offline test suite, no network needed
+npm run smoke            # live check of every tool against archive.org (1 to 2 minutes)
+node dist/cli.js         # the server, over stdio
+```
+
+Point your client at `node /absolute/path/to/shiphip/dist/cli.js`.
+</details>
+
+Try the tools by hand with the MCP Inspector: `npm run inspect`. A minimal programmatic client is in [`examples/client.mjs`](examples/client.mjs).
+
+## The daily digest
+
+`ia_daily_digest` reads what the daily job saved. Run the job once to fill it, then schedule it:
+
+```bash
+npx -y shiphip daily                     # everything since the last run (first run: last 24 hours)
+npx -y shiphip daily --date 2026-12-19   # rebuild one whole UTC day
+npx -y shiphip daily --loop --now        # stay running: run now, then every day at IA_DAILY_HOUR_UTC
+```
+
+A full day takes about 3 to 4 minutes: around 50 search requests plus up to 150 metadata checks, at 1 request per second. The job remembers where it stopped, never looks back more than 72 hours, merges several runs on the same day, and uses a lock file so two runs can't overlap.
+
+Scheduling examples are in [`deploy/`](deploy): Windows Task Scheduler, cron, and a hardened systemd unit.
+
+Digests are saved as JSON (what the tools read) and Markdown (the top 100, for people) in the data folder:
+
+| OS | Default data folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\shiphip` |
+| macOS | `~/Library/Application Support/shiphip` |
+| Linux | `$XDG_DATA_HOME/shiphip` or `~/.local/share/shiphip` |
+
+`npx shiphip where` prints the folder in use. Set `IA_DATA_DIR` to change it, and use the same value for the server and the daily job.
+
+### How "useful to agents" is scored (0 to 100)
+
+Points for machine-readable text (DjVuTXT, text PDF, EPUB, HTML, hOCR), dataset formats (CSV, JSON, Parquet, SQLite), open licenses (Creative Commons, public domain, OSI), a real title, description, creator, subjects and language, code or software, and web archives (WARC).
+
+Marked invalid and never kept: spam words, adult spam, link-farm descriptions, `test_collection` uploads (archive.org deletes them after about 30 days), dark or deleted items, and items with no downloadable files.
+
+Every item gets tags such as `dataset`, `machine-readable-text`, `open-license`, `code`, `web-archive`, `government`, `academic`, `news` and `historical`, so an agent can ask for exactly what it needs.
 
 ## Security design
 
-| Risk | What the server does |
+| Risk | What shiphip does |
 |---|---|
-| Server used to reach other hosts (SSRF) | Only `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts; redirects that leave those hosts are refused; plain HTTP and credentials in URLs are refused |
+| Server used to reach other hosts (SSRF) | Requests go only to `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts. Redirects that leave those hosts are refused, except archive.org's own download nodes (`ia*.us.archive.org`), and only for file downloads. Plain HTTP, credentials and custom ports are refused |
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
-| Personal data | Uploader emails and similar fields are dropped from metadata; any remaining value that contains an email address is dropped |
+| Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call |
+| Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server |
-| Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap (default 2, max 4), per-minute tool-call budget (default 60), backoff on 429/5xx honouring `Retry-After`, a descriptive User-Agent as archive.org's bot guidance asks, and a 15-minute response cache |
-| Bad input | Every tool argument is checked with zod: identifier pattern, media type enum, date formats, query length and term limits, no leading wildcards |
-| Huge or hostile responses | Timeout (20 s), response size cap (8 MB), JSON-only parsing, tool output budget (60,000 characters, trimmed safely) |
-| Tampering and accountability | Hash-chained audit log of every tool call in `data/audit.log.jsonl`. Arguments are stored only as a SHA-256 hash, so searches aren't kept in clear. `npm run audit:verify` or `ia_server_status` checks the chain |
-| Secrets | None needed, none stored. Data files are written with owner-only permissions, atomically |
+| Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap, per-minute tool-call budget, backoff on 429/5xx honouring `Retry-After`, a circuit breaker, a 15-minute LRU cache, shared in-flight requests, and a descriptive User-Agent as archive.org's bot guidance asks |
+| HTTP transport | Loopback by default; non-loopback binds refuse to start without a 16+ character bearer token; `Host` and `Origin` checks; 1 MB body cap; constant-time token comparison |
+| Bad input | Every argument is checked with zod: identifier pattern, media type enum, date formats, query length and term limits, no leading wildcards |
+| Huge or hostile responses | Timeout (20 s), response size cap (8 MB), JSON-only parsing for APIs, tool output budget (60,000 characters, trimmed safely) |
+| Tampering and accountability | Hash-chained audit log of every tool call. Arguments are stored only as a SHA-256 hash. `npx shiphip audit-verify` or `ia_server_status` checks the chain |
+| Secrets | None needed, none stored. Data files are written owner-only, atomically |
 | Errors | Agents get short, safe messages, never stack traces |
 
-The server has no write tools at all: it can't upload, edit or delete anything on archive.org.
+See [SECURITY.md](SECURITY.md) to report a problem.
 
-## Settings (environment variables)
+## Settings
+
+All optional, as environment variables (in the `env` block of your client config, or a `.env` file for the npm scripts).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `IA_DATA_DIR` | `./data` | Digests, state, audit log |
-| `IA_CONTACT` | empty | Contact URL or inbox added to the User-Agent |
+| `IA_DATA_DIR` | per-user folder (above) | Digests, state, audit log |
+| `IA_CONTACT` | this repo's URL | Contact URL or inbox added to the User-Agent |
 | `IA_AGENT_MODEL` | empty | Model name added to the User-Agent, as archive.org asks of AI agents |
 | `IA_RATE_PER_SEC` | `1` | Requests per second (0.1 to 5) |
 | `IA_MAX_CONCURRENCY` | `2` | Parallel requests (1 to 4) |
@@ -128,34 +209,44 @@ The server has no write tools at all: it can't upload, edit or delete anything o
 | `IA_TIMEOUT_MS` | `20000` | Per-request timeout |
 | `IA_MAX_RESPONSE_BYTES` | `8388608` | Largest response accepted |
 | `IA_MAX_TOOL_OUTPUT_CHARS` | `60000` | Largest tool result returned to the agent |
-| `IA_DAILY_HOUR_UTC` | `2` | Hour for `daily:loop` |
+| `IA_BREAKER_THRESHOLD` | `5` | Failed requests in a row before pausing |
+| `IA_BREAKER_COOLDOWN_SEC` | `30` | How long to pause |
+| `IA_DAILY_HOUR_UTC` | `2` | Hour for `daily --loop` |
 | `IA_DAILY_MEDIATYPES` | `texts,data,software,audio,movies,image,web` | What the daily job scans |
 | `IA_DAILY_MAX_SCAN` | `60000` | Most items scanned per run |
 | `IA_DAILY_DEEP_CHECK` | `150` | Top items verified with the metadata API |
+| `IA_HTTP_HOST` / `IA_HTTP_PORT` | `127.0.0.1` / `8787` | HTTP transport address |
+| `IA_HTTP_TOKEN` | empty | Bearer token for the HTTP transport (required off loopback) |
+| `IA_HTTP_ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call the HTTP transport |
 
 ## API notes (checked live on 2026-12-20)
 
 - New items come from the Scrape API (`/services/search/v1/scrape`), cursor-paged, 1,000 per page.
-- archive.org's search ignores relative dates such as `now-1day`; the server always sends explicit UTC ranges like `publicdate:[2026-12-19T00:00:00Z TO 2026-12-20T00:00:00Z]`.
+- archive.org's search ignores relative dates such as `now-1day`, so shiphip always sends explicit UTC ranges like `publicdate:[2026-12-19T00:00:00Z TO 2026-12-20T00:00:00Z]`.
 - The Scrape API refuses negated terms (`NOT x`, `-field:x`), so exclusions are applied after the search.
-- archive.org's Changes API would be ideal but needs special privileged keys, so it isn't used.
+- archive.org's Changes API would be ideal but needs privileged keys, so it isn't used.
 
 ## Project layout
 
 ```
-src/server.ts    MCP server and the 9 tools
-src/daily.ts     daily job, scheduler, lock
-src/ia.ts        archive.org API calls (scrape, metadata, Wayback, CDX)
-src/http.ts      hardened HTTP client (allowlist, rate limit, backoff, caps, cache)
-src/quality.ts   validity checks, usefulness scoring, tags, metadata cleaning
-src/sanitize.ts  untrusted-text cleaning, injection flags, PII rules
-src/validate.ts  input schemas
-src/store.ts     digests, state, hash-chained audit log
-src/smoke.ts     live end-to-end check
-src/test/        offline tests with a fake archive.org
-deploy/          cron, systemd and Windows scheduler examples
+src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
+src/server.ts      MCP server: 10 tools, 3 prompts, resources
+src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
+src/daily.ts       daily job, scheduler, lock
+src/ia.ts          archive.org API calls (scrape, metadata, downloads, Wayback, CDX)
+src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
+src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning
+src/sanitize.ts    untrusted-text cleaning, injection flags, PII rules
+src/validate.ts    input schemas
+src/store.ts       digests, state, hash-chained audit log
+src/smoke.ts       live end-to-end check
+src/test/          offline tests with a fake archive.org
+deploy/            Windows, cron and systemd scheduling examples
+examples/          a minimal programmatic MCP client
 ```
+
+See [ROADMAP.md](ROADMAP.md) for what's next and [CONTRIBUTING.md](CONTRIBUTING.md) to help.
 
 ## License
 
-MIT
+MIT. shiphip is an independent project and is not affiliated with the Internet Archive. Please respect archive.org's [terms of use](https://archive.org/about/terms.php) and consider [donating](https://archive.org/donate) to them.

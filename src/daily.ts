@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { loadConfig, type Config } from "./config.js";
 import { IAClient } from "./http.js";
 import { InternetArchive, buildQuery } from "./ia.js";
 import { assessSummary, summarizeSearchDoc } from "./quality.js";
 import { Store, type Digest, type DigestEntry } from "./store.js";
 import { isoNoMs } from "./validate.js";
+import { isMain } from "./main.js";
 
 const log = (...a: unknown[]) => console.error(`[ia-daily ${new Date().toISOString()}]`, ...a);
 
@@ -148,18 +148,35 @@ function writeMarkdown(file: string, d: Digest): void {
   fs.writeFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
 }
 
-/** Simple lock so cron and --loop can't run two jobs at once. */
+/** Simple lock so cron and --loop can't run two jobs at once. A lock left by a dead process is cleared. */
 function withLock<T>(dataDir: string, fn: () => Promise<T>): Promise<T> {
   const lock = path.join(dataDir, "daily.lock");
   try {
     const st = fs.statSync(lock);
-    if (Date.now() - st.mtimeMs < 6 * 3600_000) throw new Error(`another daily run holds ${lock}`);
-    fs.rmSync(lock);
+    const pid = Number(fs.readFileSync(lock, "utf8").trim());
+    let alive = false;
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch (e) {
+        alive = (e as NodeJS.ErrnoException).code === "EPERM";
+      }
+    }
+    if (alive && Date.now() - st.mtimeMs < 6 * 3600_000) throw new Error(`another daily run (pid ${pid}) holds ${lock}`);
+    fs.rmSync(lock, { force: true });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   fs.writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
   return fn().finally(() => fs.rmSync(lock, { force: true }));
+}
+
+function numArg(v: string | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`not a number: ${v}`);
+  return n;
 }
 
 function msUntilNext(hourUtc: number): number {
@@ -169,8 +186,7 @@ function msUntilNext(hourUtc: number): number {
   return next.getTime() - now.getTime();
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+export async function dailyMain(args: string[] = process.argv.slice(2)): Promise<void> {
   const get = (k: string) => {
     const i = args.indexOf(k);
     return i >= 0 ? args[i + 1] : undefined;
@@ -180,8 +196,8 @@ async function main() {
   const ia = new InternetArchive(new IAClient(cfg));
   const opts: DailyOptions = {
     date: get("--date"),
-    hours: get("--hours") ? Number(get("--hours")) : undefined,
-    minScore: get("--min-score") ? Number(get("--min-score")) : undefined,
+    hours: numArg(get("--hours")),
+    minScore: numArg(get("--min-score")),
   };
 
   const once = async () => {
@@ -207,6 +223,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
-  main();
+if (isMain(import.meta.url)) {
+  void dailyMain();
 }

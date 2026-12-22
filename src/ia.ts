@@ -1,6 +1,6 @@
-import { IAClient } from "./http.js";
+import { IAClient, IAHttpError } from "./http.js";
 import { SEARCH_FIELDS, assessDeep, assessSummary, summarizeSearchDoc, type Assessment, type DeepItem, type ItemSummary } from "./quality.js";
-import { cleanText } from "./sanitize.js";
+import { cleanText, cleanBody, looksLikeInjection } from "./sanitize.js";
 import { isoNoMs, quoteTerm } from "./validate.js";
 import type { MediaType } from "./config.js";
 
@@ -152,4 +152,69 @@ export class InternetArchive {
       })
       .reverse();
   }
+
+  /**
+   * Read a slice of a text file that belongs to an item (OCR text of a book, subtitles,
+   * a CSV, a README...). The file must be listed in the item's own metadata, so an agent
+   * can't use this to reach anything else.
+   */
+  async readText(identifier: string, opts: { file?: string; offset: number; maxBytes: number }): Promise<ReadTextResult> {
+    const md = await this.metadata(identifier);
+    const files = Array.isArray(md.files) ? (md.files as Record<string, unknown>[]) : [];
+    if (!files.length) throw new IAHttpError(typeof md.error === "string" ? "Item is not available" : "Item not found or has no files");
+    const textFiles = files
+      .filter((f) => typeof f.name === "string" && TEXT_EXT_RE.test(String(f.name)) && !/_files\.xml$|_meta\.xml$|_reviews\.xml$/i.test(String(f.name)))
+      .map((f) => ({ name: String(f.name), format: cleanText(f.format, 40), size: Number(f.size) || null }));
+    let chosen: (typeof textFiles)[number] | undefined;
+    if (opts.file) {
+      chosen = textFiles.find((f) => f.name === opts.file);
+      if (!chosen) {
+        throw new IAHttpError(
+          `"${cleanText(opts.file, 120)}" is not a readable text file of this item. Readable files: ${textFiles.slice(0, 15).map((f) => f.name).join(", ") || "none"}`,
+        );
+      }
+    } else {
+      const rank = (f: (typeof textFiles)[number]) =>
+        f.format === "DjVuTXT" ? 0 : /\.txt$/i.test(f.name) ? 1 : /\.(md|srt|vtt)$/i.test(f.name) ? 2 : /\.(csv|tsv|json|jsonl)$/i.test(f.name) ? 3 : 4;
+      chosen = [...textFiles].sort((a, b) => rank(a) - rank(b))[0];
+      if (!chosen) throw new IAHttpError("This item has no text file to read (no OCR text, subtitles, CSV or similar)");
+    }
+    const url = `https://archive.org/download/${encodeURIComponent(identifier)}/${chosen.name.split("/").map(encodeURIComponent).join("/")}`;
+    const slice = await this.client.getTextRange(url, opts.offset, opts.maxBytes);
+    const isHtml = /\.html?$/i.test(chosen.name);
+    let text = cleanBody(slice.text, isHtml);
+    // A byte range can start in the middle of a multi-byte character; drop a broken first char.
+    if (opts.offset > 0) text = text.replace(/^\uFFFD+/, "");
+    const total = slice.total ?? chosen.size ?? undefined;
+    const end = opts.offset + Buffer.byteLength(slice.text, "utf8");
+    return {
+      identifier,
+      file: chosen.name,
+      format: chosen.format,
+      offset: opts.offset,
+      bytes_returned: Buffer.byteLength(slice.text, "utf8"),
+      total_bytes: total ?? null,
+      next_offset: total !== undefined && end < total ? end : null,
+      download_url: url,
+      other_text_files: textFiles.filter((f) => f.name !== chosen!.name).slice(0, 10).map((f) => f.name),
+      injection_flags: looksLikeInjection(text),
+      text,
+    };
+  }
+}
+
+const TEXT_EXT_RE = /\.(txt|md|csv|tsv|json|jsonl|xml|srt|vtt|ya?ml|html?)$/i;
+
+export interface ReadTextResult {
+  identifier: string;
+  file: string;
+  format: string;
+  offset: number;
+  bytes_returned: number;
+  total_bytes: number | null;
+  next_offset: number | null;
+  download_url: string;
+  other_text_files: string[];
+  injection_flags: string[];
+  text: string;
 }

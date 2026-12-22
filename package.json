@@ -1,24 +1,47 @@
 {
-  "name": "ia-agent-mcp",
-  "version": "1.0.0",
-  "description": "Secure, read-only MCP server that finds new, valid Internet Archive items each day and serves the ones useful to AI agents",
+  "name": "shiphip",
+  "version": "1.1.0",
+  "mcpName": "io.github.MuhammadAiez/shiphip",
+  "description": "Secure, read-only Internet Archive MCP server for AI agents: daily digest of new useful items, search, item text, and Wayback Machine lookups. No API key.",
   "type": "module",
   "license": "MIT",
+  "author": "Zing (https://github.com/MuhammadAiez)",
+  "homepage": "https://github.com/MuhammadAiez/shiphip#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MuhammadAiez/shiphip.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MuhammadAiez/shiphip/issues"
+  },
   "engines": {
     "node": ">=22.9"
   },
   "bin": {
-    "ia-agent-mcp": "dist/server.js",
-    "ia-daily": "dist/daily.js"
+    "shiphip": "dist/cli.js"
   },
+  "files": [
+    "dist/**/*.js",
+    "!dist/test/**",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    ".env.example",
+    "deploy/"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node --env-file-if-exists=.env dist/server.js",
-    "daily": "node --env-file-if-exists=.env dist/daily.js",
-    "daily:loop": "node --env-file-if-exists=.env dist/daily.js --loop --now",
-    "smoke": "node --env-file-if-exists=.env dist/smoke.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --env-file-if-exists=.env dist/cli.js serve",
+    "start:http": "node --env-file-if-exists=.env dist/cli.js serve --http",
+    "daily": "node --env-file-if-exists=.env dist/cli.js daily",
+    "daily:loop": "node --env-file-if-exists=.env dist/cli.js daily --loop --now",
+    "smoke": "node --env-file-if-exists=.env dist/cli.js smoke",
     "test": "npm run build && node --test dist/test/all.test.js",
-    "audit:verify": "node -e \"import('./dist/store.js').then(m=>console.log(new m.Store(process.env.IA_DATA_DIR||'./data').verifyAudit()))\""
+    "audit:verify": "node --env-file-if-exists=.env dist/cli.js audit-verify",
+    "inspect": "npx -y @modelcontextprotocol/inspector node dist/cli.js",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -30,9 +53,16 @@
   },
   "keywords": [
     "mcp",
+    "mcp-server",
+    "model-context-protocol",
     "internet-archive",
     "archive.org",
-    "wayback",
-    "ai-agents"
+    "wayback-machine",
+    "ai-agents",
+    "claude",
+    "llm",
+    "datasets",
+    "ocr",
+    "security"
   ]
 }

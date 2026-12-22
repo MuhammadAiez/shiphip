@@ -1,0 +1,63 @@
+# Launch kit
+
+Everything here is prepared but **not done**. Each step makes something public, so it waits for the owner's go-ahead.
+
+## Checklist, in order
+
+1. **Live check is green.** The "Live smoke test" workflow on GitHub Actions passes against the real archive.org.
+2. **Make the repository public.** GitHub → Settings → General → Danger zone → Change visibility. Then add a description ("Read-only Internet Archive MCP server for AI agents") and topics: `mcp`, `mcp-server`, `internet-archive`, `wayback-machine`, `ai-agents`, `model-context-protocol`.
+3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
+4. **Publish to npm.**
+   - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
+   - Create a GitHub release with tag `v1.1.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
+   - Check `npx -y shiphip --version` prints `1.1.0`.
+5. **List in the official MCP Registry** (needs step 4 first):
+   ```bash
+   mcp-publisher login github     # as MuhammadAiez
+   mcp-publisher publish          # reads server.json
+   ```
+   Most directories and clients read this registry.
+6. **Record the demo** (30 seconds): Claude Desktop or Claude Code asking "What useful new datasets landed on the Internet Archive today?", then "read the first page of that book". Put the GIF or video at the top of the README.
+7. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
+8. **Announce**: Show HN, r/mcp and r/LocalLLaMA, X/LinkedIn. Post on a weekday morning US Eastern time and stay around to answer questions.
+
+## Draft texts
+
+### One line (registry, directories)
+Read-only Internet Archive MCP server: new-item digest, search, item text, Wayback. No API key.
+
+### awesome-mcp-servers entry (Search / Data section)
+```
+- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Read-only Internet Archive and Wayback Machine server: a daily digest of new archive.org items vetted for spam and prompt injection, search, OCR text reading and page history. No API key.
+```
+
+### Show HN
+**Title:** Show HN: shiphip – the Internet Archive as a safe MCP server for AI agents
+
+**Text:**
+About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is a read-only MCP server that scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
+
+Agents can also search the archive, read the text of books and newspapers by byte range, and look up a page's Wayback history. Everything from archive.org is cleaned, length-capped and returned inside a provenance envelope marked untrusted. Requests are limited to archive.org hosts at 1 request per second with backoff, caching and a circuit breaker, and every tool call goes into a hash-chained audit log.
+
+Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
+
+### Reddit (r/mcp)
+**Title:** I built a read-only Internet Archive MCP server that vets each day's new uploads for agents
+
+**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 10 tools, and a question to the community: "What would you want an agent to do with the archive?"
+
+### X / LinkedIn
+Your AI agent can now read the Internet Archive safely.
+
+shiphip is an open-source MCP server that:
+• vets ~50,000 new archive.org items a day (spam, test uploads, prompt injection out)
+• searches the archive and reads book and newspaper text
+• checks Wayback history for any page
+
+No API key. Read-only. `npx -y shiphip`
+github.com/MuhammadAiez/shiphip
+
+## After launch
+- Watch the weekly live smoke test; archive.org API changes show up there first.
+- Answer issues within a few days for the first month; early responsiveness drives stars.
+- Next features with the most pull (see ROADMAP.md): full-text search inside books, collection browsing, the demo clip.

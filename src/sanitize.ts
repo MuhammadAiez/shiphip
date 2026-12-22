@@ -48,6 +48,18 @@ export function cleanText(input: unknown, max = 500): string {
   return s;
 }
 
+/**
+ * Clean a longer body of text (a file an agent reads) without flattening it: keep
+ * newlines and tabs so CSV and subtitles stay usable, but remove control, zero-width and
+ * bidi-override characters, and strip markup from HTML files.
+ */
+export function cleanBody(input: string, isHtml = false): string {
+  let s = isHtml ? stripHtml(input) : input;
+  s = s.replace(/\r\n?/g, "\n");
+  s = s.replace(/[\u0000-\u0008\u000B-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "");
+  return s;
+}
+
 export function asList(input: unknown, maxItems = 10, maxLen = 80): string[] {
   if (input === null || input === undefined) return [];
   const arr = Array.isArray(input) ? input : String(input).split(/;\s*/);

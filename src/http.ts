@@ -1,10 +1,17 @@
 import type { Config } from "./config.js";
 
 /**
- * The only hosts this server ever talks to. Every URL is built by this code from
+ * The only hosts this server ever sends a request to. Every URL is built by this code from
  * validated parts; a URL that doesn't resolve to one of these hosts over HTTPS is refused.
  */
 export const ALLOWED_HOSTS = new Set(["archive.org", "web.archive.org"]);
+
+/**
+ * archive.org serves file downloads from numbered storage nodes (for example
+ * ia800300.us.archive.org or dn720004.ca.archive.org). A download may only be *redirected*
+ * there by archive.org itself; the server never builds a URL for these hosts.
+ */
+export const DOWNLOAD_NODE_RE = /^(ia|dn)\d{3,7}\.[a-z]{2}\.archive\.org$/;
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -24,6 +31,18 @@ interface CacheEntry {
   value: unknown;
 }
 
+interface RawResponse {
+  status: number;
+  text: string;
+  headers: Headers;
+}
+
+export interface TextSlice {
+  text: string;
+  total?: number;
+  partial: boolean;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -31,8 +50,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * - HTTPS + host allowlist, no redirects to other hosts
  * - token-bucket rate limit and a concurrency cap
  * - timeout and a hard cap on response size
- * - exponential backoff that honours 429 / 503 and Retry-After
- * - small in-memory cache so repeated agent calls don't re-hit archive.org
+ * - exponential backoff with jitter that honours 429 / 503 and Retry-After
+ * - LRU cache with a TTL, and identical requests in flight are shared (one network call)
+ * - a circuit breaker: after repeated failures it fails fast for a cool-down, instead of
+ *   piling retries onto a struggling archive.org
  */
 export class IAClient {
   private tokens: number;
@@ -40,7 +61,10 @@ export class IAClient {
   private active = 0;
   private queue: Array<() => void> = [];
   private cache = new Map<string, CacheEntry>();
-  public stats = { requests: 0, cacheHits: 0, retries: 0, errors: 0, rateLimited: 0 };
+  private inflight = new Map<string, Promise<unknown>>();
+  private consecutiveFailures = 0;
+  private openUntil = 0;
+  public stats = { requests: 0, cacheHits: 0, coalesced: 0, retries: 0, errors: 0, rateLimited: 0, breakerTrips: 0 };
 
   constructor(
     private readonly cfg: Config,
@@ -60,7 +84,15 @@ export class IAClient {
     return u.toString();
   }
 
-  private assertAllowed(url: string): void {
+  /** Circuit-breaker state, for the status tool. */
+  breaker(): { state: "closed" | "open"; consecutive_failures: number; retry_after_sec?: number } {
+    const now = Date.now();
+    return now < this.openUntil
+      ? { state: "open", consecutive_failures: this.consecutiveFailures, retry_after_sec: Math.ceil((this.openUntil - now) / 1000) }
+      : { state: "closed", consecutive_failures: this.consecutiveFailures };
+  }
+
+  private assertAllowed(url: string, allowDownloadNodes = false): URL {
     let u: URL;
     try {
       u = new URL(url);
@@ -68,8 +100,11 @@ export class IAClient {
       throw new IAHttpError("Invalid URL");
     }
     if (u.protocol !== "https:") throw new IAHttpError("Only HTTPS is allowed");
-    if (!ALLOWED_HOSTS.has(u.hostname)) throw new IAHttpError(`Host not allowed: ${u.hostname}`);
+    const okHost = ALLOWED_HOSTS.has(u.hostname) || (allowDownloadNodes && DOWNLOAD_NODE_RE.test(u.hostname));
+    if (!okHost) throw new IAHttpError(`Host not allowed: ${u.hostname}`);
     if (u.username || u.password) throw new IAHttpError("Credentials in URL are not allowed");
+    if (u.port) throw new IAHttpError("Custom ports are not allowed");
+    return u;
   }
 
   private async takeToken(): Promise<void> {
@@ -102,9 +137,10 @@ export class IAClient {
     if (next) next();
   }
 
-  private async readCapped(res: Response): Promise<string> {
+  private async readCapped(res: Response, cap: number): Promise<string> {
     const declared = Number(res.headers.get("content-length") ?? "0");
-    if (declared > this.cfg.maxResponseBytes) {
+    if (declared > cap) {
+      await res.body?.cancel().catch(() => undefined);
       throw new IAHttpError(`Response too large (${declared} bytes)`);
     }
     if (!res.body) return await res.text();
@@ -115,29 +151,60 @@ export class IAClient {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > this.cfg.maxResponseBytes) {
+      if (total > cap) {
         await reader.cancel();
-        throw new IAHttpError(`Response exceeded ${this.cfg.maxResponseBytes} bytes`);
+        throw new IAHttpError(`Response exceeded ${cap} bytes`);
       }
       chunks.push(value);
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
   }
 
-  /** GET a JSON document from an allowlisted archive.org URL. */
-  async getJson<T = unknown>(url: string, opts: { cache?: boolean; retries?: number } = {}): Promise<T> {
-    this.assertAllowed(url);
-    const useCache = opts.cache !== false && this.cfg.cacheTtlMs > 0;
-    if (useCache) {
-      const hit = this.cache.get(url);
-      if (hit && Date.now() - hit.at < this.cfg.cacheTtlMs) {
-        this.stats.cacheHits++;
-        return hit.value as T;
-      }
+  private cacheGet(key: string): unknown | undefined {
+    if (this.cfg.cacheTtlMs <= 0) return undefined;
+    const hit = this.cache.get(key);
+    if (!hit) return undefined;
+    if (Date.now() - hit.at >= this.cfg.cacheTtlMs) {
+      this.cache.delete(key);
+      return undefined;
     }
+    // LRU: move to the end so the least recently used entry is evicted first.
+    this.cache.delete(key);
+    this.cache.set(key, hit);
+    this.stats.cacheHits++;
+    return hit.value;
+  }
 
+  private cacheSet(key: string, value: unknown): void {
+    if (this.cfg.cacheTtlMs <= 0) return;
+    this.cache.set(key, { at: Date.now(), value });
+    while (this.cache.size > 2000) {
+      const first = this.cache.keys().next().value;
+      if (first === undefined) break;
+      this.cache.delete(first);
+    }
+  }
+
+  /**
+   * Fetch with retries, redirects (allowlist only), size cap and the circuit breaker.
+   * Returns the decoded body; callers parse it.
+   */
+  private async fetchRaw(
+    url: string,
+    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean },
+  ): Promise<RawResponse> {
+    this.assertAllowed(url);
+    if (Date.now() < this.openUntil) {
+      throw new IAHttpError(
+        `archive.org looks unavailable right now, so requests are paused for ${Math.ceil((this.openUntil - Date.now()) / 1000)} s. Try again shortly.`,
+        undefined,
+        true,
+      );
+    }
     const maxRetries = opts.retries ?? 3;
+    const cap = Math.min(opts.maxBytes ?? this.cfg.maxResponseBytes, this.cfg.maxResponseBytes);
     let attempt = 0;
+    let redirects = 0;
     let lastErr: unknown;
     while (attempt <= maxRetries) {
       await this.acquire();
@@ -147,58 +214,51 @@ export class IAClient {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), this.cfg.requestTimeoutMs);
         let res: Response;
+        let text: string | undefined;
+        const headers: Record<string, string> = { "User-Agent": this.cfg.userAgent, Accept: opts.accept };
+        if (opts.range) headers.Range = opts.range;
         try {
-          res = await this.fetchImpl(url, {
-            method: "GET",
-            headers: { "User-Agent": this.cfg.userAgent, Accept: "application/json" },
-            redirect: "manual",
-            signal: ctrl.signal,
-          });
+          res = await this.fetchImpl(url, { method: "GET", headers, redirect: "manual", signal: ctrl.signal });
+          if (res.ok || res.status === 206) text = await this.readCapped(res, cap);
         } finally {
           clearTimeout(timer);
         }
 
         if (res.status >= 300 && res.status < 400) {
           // Follow a redirect only if it stays on an allowlisted HTTPS host.
+          await res.body?.cancel().catch(() => undefined);
           const loc = res.headers.get("location");
           if (!loc) throw new IAHttpError(`Redirect without location (${res.status})`, res.status);
+          if (++redirects > 5) throw new IAHttpError("Too many redirects");
           const next = new URL(loc, url).toString();
-          this.assertAllowed(next);
+          this.assertAllowed(next, opts.allowDownloadNodes);
           url = next;
-          attempt++;
           continue;
         }
 
-        if (res.status === 429 || res.status === 503 || res.status === 502 || res.status === 504) {
+        if ([429, 500, 502, 503, 504].includes(res.status)) {
+          await res.body?.cancel().catch(() => undefined);
           if (res.status === 429) this.stats.rateLimited++;
           const ra = Number(res.headers.get("retry-after"));
           const wait = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 120) * 1000 : 1000 * 2 ** attempt;
           throw Object.assign(new IAHttpError(`archive.org returned ${res.status}`, res.status, true), { wait });
         }
-        if (!res.ok) throw new IAHttpError(`archive.org returned ${res.status}`, res.status, false);
-
-        const text = await this.readCapped(res);
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          throw new IAHttpError("archive.org returned a response that is not JSON", res.status, false);
+        if (text === undefined) {
+          await res.body?.cancel().catch(() => undefined);
+          const msg = res.status === 404 ? "Not found on archive.org" : res.status === 416 ? "Offset is past the end of the file" : `archive.org returned ${res.status}`;
+          throw new IAHttpError(msg, res.status, false);
         }
-        if (useCache) {
-          this.cache.set(url, { at: Date.now(), value: parsed });
-          if (this.cache.size > 2000) {
-            const first = this.cache.keys().next().value;
-            if (first !== undefined) this.cache.delete(first);
-          }
-        }
-        return parsed as T;
+        this.consecutiveFailures = 0;
+        return { status: res.status, text, headers: res.headers };
       } catch (err) {
         lastErr = err;
         const isAbort = err instanceof Error && err.name === "AbortError";
         const retryable = isAbort || (err instanceof IAHttpError && err.retryable) || err instanceof TypeError;
         if (!retryable || attempt >= maxRetries) {
           this.stats.errors++;
+          if (retryable) this.noteFailure();
           if (isAbort) throw new IAHttpError("archive.org request timed out", undefined, true);
+          if (err instanceof TypeError) throw new IAHttpError("Could not reach archive.org (network error). Check the internet connection or proxy.", undefined, true);
           throw err;
         }
         this.stats.retries++;
@@ -210,5 +270,82 @@ export class IAClient {
       }
     }
     throw lastErr instanceof Error ? lastErr : new IAHttpError("Request failed");
+  }
+
+  private noteFailure(): void {
+    this.consecutiveFailures++;
+    if (this.consecutiveFailures >= this.cfg.breakerThreshold) {
+      this.openUntil = Date.now() + this.cfg.breakerCooldownMs;
+      this.stats.breakerTrips++;
+      this.consecutiveFailures = 0;
+    }
+  }
+
+  /** Run fn once per key at a time; concurrent callers with the same key share the result. */
+  private coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const running = this.inflight.get(key);
+    if (running) {
+      this.stats.coalesced++;
+      return running as Promise<T>;
+    }
+    const p = fn().finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  /** GET a JSON document from an allowlisted archive.org URL. */
+  async getJson<T = unknown>(url: string, opts: { cache?: boolean; retries?: number } = {}): Promise<T> {
+    this.assertAllowed(url);
+    const useCache = opts.cache !== false;
+    if (useCache) {
+      const hit = this.cacheGet(url);
+      if (hit !== undefined) return hit as T;
+    }
+    return this.coalesce(`json ${url}`, async () => {
+      const res = await this.fetchRaw(url, { retries: opts.retries, accept: "application/json" });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(res.text);
+      } catch {
+        throw new IAHttpError("archive.org returned a response that is not JSON", res.status, false);
+      }
+      if (useCache) this.cacheSet(url, parsed);
+      return parsed as T;
+    });
+  }
+
+  /**
+   * GET part of a text file from archive.org's download service. Downloads redirect to a
+   * storage node, which is the only case where those hosts are allowed.
+   * Asks for a byte range, so a 50 MB book costs only the slice an agent reads.
+   */
+  async getTextRange(url: string, offset: number, length: number): Promise<TextSlice> {
+    const u = this.assertAllowed(url);
+    if (u.hostname !== "archive.org" || !u.pathname.startsWith("/download/")) throw new IAHttpError("Only archive.org downloads can be read");
+    const key = `text ${url} ${offset} ${length}`;
+    const hit = this.cacheGet(key);
+    if (hit !== undefined) return hit as TextSlice;
+    return this.coalesce(key, async () => {
+      const res = await this.fetchRaw(url, {
+        accept: "text/plain, */*;q=0.1",
+        range: `bytes=${offset}-${offset + length - 1}`,
+        // A server that ignores Range sends the whole file; allow some slack, then slice.
+        maxBytes: Math.max(length * 4, 2 * 1024 * 1024),
+        allowDownloadNodes: true,
+      });
+      let text = res.text;
+      let total: number | undefined;
+      const m = /\/(\d+)\s*$/.exec(res.headers.get("content-range") ?? "");
+      if (m) total = Number(m[1]);
+      if (res.status === 200) {
+        // Range ignored: we got the file from byte 0.
+        const buf = Buffer.from(text, "utf8");
+        total = buf.byteLength;
+        text = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(offset, offset + length));
+      }
+      const out: TextSlice = { text, total, partial: res.status === 206 };
+      this.cacheSet(key, out);
+      return out;
+    });
   }
 }

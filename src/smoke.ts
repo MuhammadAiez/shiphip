@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Live smoke test against the real archive.org. Starts the built server over stdio,
- * calls every tool once, runs a small daily job into a temporary folder, and prints
- * PASS/FAIL per step. Run on any machine that can reach archive.org:  npm run smoke
+ * calls every tool once, runs a small daily job into a temporary folder, checks the
+ * HTTP transport, and prints PASS/FAIL per step.
+ * Run on any machine that can reach archive.org:  npx shiphip smoke   (or npm run smoke)
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -10,6 +11,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { serveHttp } from "./serve-http.js";
+import { isMain } from "./main.js";
 import { loadConfig } from "./config.js";
 import { IAClient } from "./http.js";
 import { InternetArchive } from "./ia.js";
@@ -39,7 +43,7 @@ function body(res: unknown): any {
   return JSON.parse(r.content[0]!.text);
 }
 
-async function main() {
+export async function smokeMain(): Promise<void> {
   console.log(`Data folder for this run: ${dataDir}\n`);
   process.env.IA_DATA_DIR = dataDir;
   process.env.IA_DAILY_MAX_SCAN = process.env.IA_DAILY_MAX_SCAN ?? "2000";
@@ -54,7 +58,7 @@ async function main() {
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [path.join(here, "server.js")],
+    args: [path.join(here, "cli.js"), "serve"],
     env: { ...process.env, IA_DATA_DIR: dataDir } as Record<string, string>,
     stderr: "inherit",
   });
@@ -63,7 +67,7 @@ async function main() {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 9) throw new Error(`expected 9 tools, got ${tools.length}`);
+    if (tools.length !== 10) throw new Error(`expected 10 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -86,6 +90,15 @@ async function main() {
   await step(`ia_get_item (${id})`, async () => {
     const b = body(await client.callTool({ name: "ia_get_item", arguments: { identifier: id, max_files: 5 } }));
     if (JSON.stringify(b).match(/[\w.+-]+@[\w-]+\.[\w.]+/)) throw new Error("an email address leaked into the output");
+  });
+
+  await step("ia_read_text (OCR text of a digitized book)", async () => {
+    const found = body(await client.callTool({ name: "ia_search", arguments: { query: "format:DjVuTXT AND language:eng", mediatypes: ["texts"], sort: "oldest", limit: 3 } }));
+    const bookId: string | undefined = found.data?.[0]?.item.identifier;
+    if (!bookId) throw new Error("no book with OCR text found");
+    const b = body(await client.callTool({ name: "ia_read_text", arguments: { identifier: bookId, max_bytes: 2000 } }));
+    if (!b.data.text) throw new Error("empty text");
+    console.log(`      ${bookId}: ${b.data.file}, ${b.data.bytes_returned} of ${b.data.total_bytes ?? "?"} bytes; next_offset=${b.data.next_offset}`);
   });
 
   await step("ia_wayback_check (example.com)", async () => {
@@ -115,11 +128,30 @@ async function main() {
   });
 
   await client.close();
+
+  await step("HTTP transport: tools over POST /mcp", async () => {
+    const srv = await serveHttp(loadConfig(), { host: "127.0.0.1", port: 0 });
+    try {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const hc = new Client({ name: "smoke-http", version: "1.0.0" });
+      await hc.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+      const { tools } = await hc.listTools();
+      const b = body(await hc.callTool({ name: "ia_wayback_check", arguments: { url: "archive.org" } }));
+      await hc.close();
+      console.log(`      ${tools.length} tools over HTTP; archive.org archived=${b.data.archived}`);
+    } finally {
+      srv.close();
+    }
+  });
+
   console.log(failed ? `\n${failed} step(s) failed` : "\nAll live checks passed");
   process.exit(failed ? 1 : 0);
 }
 
-main().catch((err) => {
-  console.error("smoke test crashed:", (err as Error).message);
-  process.exit(1);
-});
+if (isMain(import.meta.url)) {
+  smokeMain().catch((err) => {
+    console.error("smoke test crashed:", (err as Error).message);
+    process.exit(1);
+  });
+}
