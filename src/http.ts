@@ -233,8 +233,20 @@ export class IAClient {
    */
   private async fetchRaw(
     url: string,
-    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean; timeoutMs?: number; allowErrorJson?: boolean; largeFile?: boolean },
+    opts: {
+      retries?: number;
+      accept: string;
+      range?: string;
+      maxBytes?: number;
+      allowDownloadNodes?: boolean;
+      timeoutMs?: number;
+      allowErrorJson?: boolean;
+      largeFile?: boolean;
+      /** Extra headers, such as an API key. Dropped if a redirect leaves the first host. */
+      headers?: Record<string, string>;
+    },
   ): Promise<RawResponse> {
+    const firstHost = new URL(url).hostname;
     this.assertAllowed(url);
     if (Date.now() < this.openUntil) {
       throw new IAHttpError(
@@ -260,6 +272,7 @@ export class IAClient {
         let text: string | undefined;
         const headers: Record<string, string> = { "User-Agent": this.cfg.userAgent, Accept: opts.accept };
         if (opts.range) headers.Range = opts.range;
+        if (opts.headers && new URL(url).hostname === firstHost) Object.assign(headers, opts.headers);
         try {
           res = await this.fetchImpl(url, { method: "GET", headers, redirect: "manual", signal: ctrl.signal });
           // Some archive.org APIs explain a bad query in a JSON body on a 400; let callers read it.
@@ -344,7 +357,10 @@ export class IAClient {
   }
 
   /** GET a JSON document from an allowlisted archive.org URL. */
-  async getJson<T = unknown>(url: string, opts: { cache?: boolean; retries?: number; timeoutMs?: number; allowErrorJson?: boolean } = {}): Promise<T> {
+  async getJson<T = unknown>(
+    url: string,
+    opts: { cache?: boolean; retries?: number; timeoutMs?: number; allowErrorJson?: boolean; headers?: Record<string, string> } = {},
+  ): Promise<T> {
     this.assertAllowed(url);
     const useCache = opts.cache !== false;
     if (useCache) {
@@ -352,7 +368,7 @@ export class IAClient {
       if (hit !== undefined) return hit as T;
     }
     return this.coalesce(`json ${url}`, async () => {
-      const res = await this.fetchRaw(url, { retries: opts.retries, accept: "application/json", timeoutMs: opts.timeoutMs, allowErrorJson: opts.allowErrorJson });
+      const res = await this.fetchRaw(url, { retries: opts.retries, accept: "application/json", timeoutMs: opts.timeoutMs, allowErrorJson: opts.allowErrorJson, headers: opts.headers });
       let parsed: unknown;
       try {
         parsed = JSON.parse(res.text);
@@ -425,7 +441,10 @@ export class IAClient {
   }
 
   /** GET a plain-text resource (a catalog file or a text derivative) from an allowed host. */
-  async getText(url: string, opts: { range?: { offset: number; length: number }; largeFile?: boolean; maxBytes?: number; timeoutMs?: number } = {}): Promise<TextSlice> {
+  async getText(
+    url: string,
+    opts: { range?: { offset: number; length: number }; largeFile?: boolean; maxBytes?: number; timeoutMs?: number; accept?: string; headers?: Record<string, string> } = {},
+  ): Promise<TextSlice> {
     this.assertAllowed(url);
     const key = `txt ${url} ${opts.range ? `${opts.range.offset}+${opts.range.length}` : "all"}`;
     const hit = opts.largeFile ? undefined : this.cacheGet(key);
@@ -433,7 +452,8 @@ export class IAClient {
     return this.coalesce(key, async () => {
       const r = opts.range;
       const res = await this.fetchRaw(url, {
-        accept: "text/plain, text/csv, */*;q=0.1",
+        accept: opts.accept ?? "text/plain, text/csv, */*;q=0.1",
+        headers: opts.headers,
         range: r ? `bytes=${r.offset}-${r.offset + r.length - 1}` : undefined,
         largeFile: opts.largeFile,
         maxBytes: opts.maxBytes ?? (r ? Math.max(r.length * 4, 2 * 1024 * 1024) : undefined),

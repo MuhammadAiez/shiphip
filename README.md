@@ -1,12 +1,12 @@
 # shiphip
 
-**The Internet Archive and five free libraries, made safe and useful for AI agents.**
+**The Internet Archive and a dozen free libraries, made safe and useful for AI agents.**
 
 shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers, find what was said on TV news, and see exactly what changed on any web page.
 
-**One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource and the Library of Congress at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license: public domain, open license, free to read, borrow only, or catalog only. Each library's terms are built in: what shiphip may use, how fast it may ask, and how to credit it.
+**One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource, the Library of Congress, Standard Ebooks, LibriVox audiobooks, OpenStax and Open Textbook Library textbooks, and the Directory of Open Access Books at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license: public domain, open license, free to read, borrow only, or catalog only. Add free keys and it searches Google Books, the Digital Public Library of America and Europeana too. Each library's terms are built in: what shiphip may use, how fast it may ask, and how to credit it.
 
-No API key. No account. Nothing is ever written to archive.org.
+No API key needed. No account. Nothing is ever written to archive.org or any library.
 
 [![CI](https://github.com/MuhammadAiez/shiphip/actions/workflows/ci.yml/badge.svg)](https://github.com/MuhammadAiez/shiphip/actions/workflows/ci.yml)
 [![Live smoke test](https://github.com/MuhammadAiez/shiphip/actions/workflows/live-smoke.yml/badge.svg)](https://github.com/MuhammadAiez/shiphip/actions/workflows/live-smoke.yml)
@@ -37,7 +37,7 @@ Then ask:
 | Untrusted text | Cleaned, length-capped, injection-flagged, wrapped in a provenance envelope | Goes straight into the model |
 | Being a good citizen | 1 request/s, Retry-After, backoff, cache, shared in-flight requests, circuit breaker, descriptive User-Agent | Easy to get rate-limited or blocked |
 | Your network | Host allowlist; private and internal URLs refused; never fetches the URLs it looks up | Up to you |
-| Free books from many libraries | One search over 5 libraries, merged by book, with a license on every result and each library's terms enforced | A different API, key and rulebook per library |
+| Free books from many libraries | One search over up to 12 libraries, merged by book, with a license on every result and each library's terms enforced | A different API, key and rulebook per library |
 | Accountability | Hash-chained audit log of every tool call (arguments stored only as a hash) | None |
 
 ## Tools
@@ -55,10 +55,10 @@ Then ask:
 | `ia_wayback_check` | Closest Wayback snapshot of a URL | archive.org |
 | `ia_wayback_snapshots` | Captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
 | `ia_wayback_diff` | What changed on a page: lines added and removed between two snapshots (default: the two newest different ones), with a similarity score | web.archive.org |
-| `library_search` | One search across Project Gutenberg, Open Library, Wikisource and the Library of Congress, with HathiTrust rights checks. Grouped by book, a license on every result, `free_to_read_only` filter | the libraries |
+| `library_search` | One search across up to 12 free libraries (ebooks, audiobooks, textbooks, open access books, library collections), with HathiTrust rights checks. Grouped by book, a license on every result, `free_to_read_only` filter | the libraries |
 | `library_read_text` | Read a Wikisource text (with its chapter list) or a Library of Congress digitized book, paging with `next_offset` | wikisource.org, loc.gov |
 | `library_check_rights` | Is this book free to read? HathiTrust rights for every digitized volume, by OCLC, ISBN, LCCN or HathiTrust ID | hathitrust.org |
-| `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license and how to credit it | none |
+| `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license, how to credit it and whether its key is set; plus the libraries left out and why | none |
 | `ia_list_digests` | Saved digests and the last daily run | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
@@ -202,6 +202,29 @@ shiphip follows each library's published rules in code, and `library_sources` re
 | [Wikisource](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) | The MediaWiki API of each language's Wikisource, with a descriptive User-Agent and `maxlag=5` | 1 request/s | Public-domain texts; pages CC BY-SA 4.0, credit Wikisource |
 | [HathiTrust](https://www.hathitrust.org/bib_api) | The Bibliographic API, for a few lookups by ID (it is not a search API) | 1 request/s | Per volume, from HathiTrust's rights code |
 | [Library of Congress](https://www.loc.gov/apis/json-and-yaml/working-within-limits/) | The loc.gov JSON API and the public text files it links | 1 request per 4 s (limit is 20 a minute) | Per item; check its rights statement |
+| [Standard Ebooks](https://standardebooks.org/feeds) | The New Releases feed, which is open to everyone (the 15 newest books). The full catalog feed is for Patrons Circle members, so shiphip uses it only with a member's email. Never downloads book files | 1 request per 2 s, feed cached | Public domain in the USA; their own work CC0 |
+| [LibriVox](https://librivox.org/api/info) | The audiobook API (titles that start with the query, or an author's last name). Links to the audiobook; never downloads audio | 1 request per 2 s, as LibriVox asks | Public domain recordings |
+| [OpenStax](https://openstax.org/license) | Its public list of about 130 textbooks, fetched once a day and searched locally | One request a day | Creative Commons, per book |
+| [Open Textbook Library](https://open.umn.edu/opentextbooks/) | Its public JSON search. Faculty reviewers' names are left out | 1 request/s | Open license, per book |
+| [DOAB](https://www.doabooks.org/en/doab/metadata-harvesting-and-content-dissemination) | Its documented REST search. DOAB refuses some networks, including cloud servers like GitHub's, so it may only work from home or office connections | 1 request/s | Open access; each book's license; metadata CC0 |
+| [Google Books](https://developers.google.com/books/terms) (key) | The Books API, with your key sent in a header. Results carry "Powered by Google Books" and a link to each Google Books page, as Google asks; apps that display them should also show Google's logo | 1 request/s, within your key's quota | Per volume: public domain, preview, or none |
+| [DPLA](https://pro.dp.la/developers/policies) (key) | The items API with your key. Links go to the item on dp.la | 1 request/s | Each item's rights statement; metadata CC0 |
+| [Europeana](https://www.europeana.eu/rights) (key) | The Search API for text items, with your key sent in a header. Europeana's own links carry the key, so shiphip builds clean ones | 1 request/s | Each item's rights statement; metadata CC0 |
+
+Left out on purpose: the National Academies Press (its robots.txt asks AI agents to stay off the site), ManyBooks, InfoBooks and Smashwords (no public data feed), and Libby/OverDrive and Hoopla (they need a personal library card). `library_sources` lists these too.
+
+### Free keys for Google Books, DPLA and Europeana
+
+These three libraries ask for a free key. shiphip works without them and says in `per_source` which ones were skipped. To add them:
+
+| Library | Environment variable | How to get the key |
+|---|---|---|
+| Google Books | `SHIPHIP_GOOGLE_BOOKS_KEY` | In Google Cloud Console, create an API key (APIs & Services > Credentials) and enable the Books API for that project |
+| DPLA | `SHIPHIP_DPLA_KEY` | `curl -X POST https://api.dp.la/v2/api_key/you@example.com`, and the key arrives by email |
+| Europeana | `SHIPHIP_EUROPEANA_KEY` | Make a free Europeana account, then request a key at https://www.europeana.eu/account/api-keys |
+| Standard Ebooks (optional) | `SHIPHIP_STANDARD_EBOOKS_EMAIL` | Your Patrons Circle email, to search the whole catalog instead of the newest releases |
+
+Put them where your MCP client starts shiphip (the `env` block of its config), or in a `.env` file next to the project for the npm scripts (`.env` is in `.gitignore`; copy `.env.example`). For the repository's live check, add them as GitHub Actions secrets with the same names (Settings > Secrets and variables > Actions). Keys are read only from the environment. They are never logged, never returned by a tool, and Google's and Europeana's are sent in headers rather than in URLs. DPLA only accepts its key in the URL, so shiphip keeps that URL out of every error and log.
 
 Each library gets its own HTTP client with its own host allowlist and rate limiter, so a slow library never slows the others, and a failing one shows up in `per_source` without breaking the search. Public domain in the USA may not be public domain in your country.
 
@@ -212,7 +235,7 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Server used to reach other hosts (SSRF) | Requests go only to `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts. Redirects that leave those hosts are refused, except archive.org's own download nodes (`ia*.us.archive.org`), and only for file downloads. Plain HTTP, credentials and custom ports are refused |
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
 | Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call. `library_read_text` reads only Wikisource pages and Library of Congress text files on `tile.loc.gov/storage-services/public/` |
-| Other hosts | Each library client may reach only its own hosts: `www.gutenberg.org` (catalog file only), `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov` and `tile.loc.gov`. Links to other sites in library data are dropped |
+| Other hosts | Each library client may reach only its own hosts: `www.gutenberg.org` (catalog file only), `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov`, `tile.loc.gov`, `standardebooks.org`, `librivox.org`, `openstax.org`, `open.umn.edu`, `directory.doabooks.org`, `www.googleapis.com`, `api.dp.la` and `api.europeana.eu`. Links to other sites in library data are dropped, and an API key header is dropped if a redirect leaves the library's host |
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
 | Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap, per-minute tool-call budget, backoff on 429/5xx honouring `Retry-After`, a circuit breaker, a 15-minute LRU cache, shared in-flight requests, and a descriptive User-Agent as archive.org's bot guidance asks |
@@ -250,6 +273,8 @@ All optional, as environment variables (in the `env` block of your client config
 | `IA_HTTP_HOST` / `IA_HTTP_PORT` | `127.0.0.1` / `8787` | HTTP transport address |
 | `IA_HTTP_TOKEN` | empty | Bearer token for the HTTP transport (required off loopback) |
 | `IA_HTTP_ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call the HTTP transport |
+| `SHIPHIP_GOOGLE_BOOKS_KEY`, `SHIPHIP_DPLA_KEY`, `SHIPHIP_EUROPEANA_KEY` | empty | Free keys that add those libraries to `library_search` (see above) |
+| `SHIPHIP_STANDARD_EBOOKS_EMAIL` | empty | A Standard Ebooks Patrons Circle email, to search their whole catalog |
 
 ## API notes (checked live on 2026-12-20)
 
@@ -266,7 +291,7 @@ All optional, as environment variables (in the `env` block of your client config
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
 src/server.ts      MCP server: 17 tools, 3 prompts, resources
-src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts)
+src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts), the second group of libraries (more.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
 src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)

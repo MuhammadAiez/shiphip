@@ -3,6 +3,18 @@ import path from "node:path";
 import type { Config } from "../config.js";
 import { IAClient, IAHttpError, type FetchLike } from "../http.js";
 import { cleanBody, cleanText, looksLikeInjection, stripHtml } from "../sanitize.js";
+import {
+  doabSearch,
+  dplaSearch,
+  europeanaSearch,
+  googleBooksSearch,
+  keyFor,
+  librivoxSearch,
+  openStaxSearch,
+  otlSearch,
+  standardEbooksSearch,
+  type SourceHits,
+} from "./more.js";
 import { TERMS, hathiLicense, isFreeToRead, licenseRank, type License, type SourceId } from "./terms.js";
 
 export interface LibraryResult {
@@ -19,6 +31,14 @@ export interface LibraryResult {
   read: { tool: string; args: Record<string, unknown> }[] | null;
   ids: { oclc?: string[]; isbn?: string[]; lccn?: string[]; ia?: string[]; gutenberg?: string };
   rights_check?: { source: "hathitrust"; license: License; page_url: string };
+  /** What it is: an ebook, an audiobook, a textbook, or a catalog item from a big aggregator. */
+  format?: "ebook" | "audiobook" | "textbook" | "item";
+  /** Where a person can read it online, on the library's own site. */
+  read_online?: string;
+  /** The institution that holds it, or the attribution a library asks for. */
+  provider?: string;
+  /** Audiobook length, as LibriVox gives it. */
+  duration?: string;
   injection_flags: string[];
 }
 
@@ -212,7 +232,10 @@ const strList = (v: unknown, n: number, len = 120): string[] =>
 
 /** Comparable title: lower case, no subtitle, no edition year, no leading article. */
 export function titleKey(title: string): string {
-  return tokens(title.split(/[:;]|\s\/\s/)[0]!.replace(/\(\d{4}\)/g, ""))
+  // "Pride and Prejudice. Part 1." and "... Vol. II" are volumes of the same work.
+  const head = title.split(/[:;]|\s\/\s/)[0]!.replace(/\(\d{4}\)/g, "");
+  const base = head.replace(/[.,]?\s*\b(part|vol\.?|volume)\s*([0-9]{1,3}|[ivxlc]{1,6})\.?\s*$/i, "").trim() || head;
+  return tokens(base)
     .filter((t, i) => !(i === 0 && ["the", "a", "an"].includes(t)))
     .join(" ");
 }
@@ -282,8 +305,12 @@ export interface SearchOptions {
 export class Library {
   readonly clients: Record<SourceId, IAClient>;
   readonly gutenberg: GutenbergCatalog;
+  private readonly keys: Config["libraryKeys"];
+  private seCache: { at: number; rows: LibraryResult[] } | null = null;
+  private osCache: { at: number; rows: LibraryResult[] } | null = null;
 
   constructor(cfg: Config, fetchImpl?: FetchLike) {
+    this.keys = cfg.libraryKeys ?? {};
     const mk = (hosts: string[], rate: number, pattern?: RegExp) => new IAClient(cfg, fetchImpl, { hostPolicy: { hosts: new Set(hosts), pattern }, ratePerSec: rate });
     this.clients = {
       gutenberg: mk(["www.gutenberg.org"], TERMS.gutenberg.rate_per_sec),
@@ -291,21 +318,54 @@ export class Library {
       wikisource: mk(["wikisource.org"], TERMS.wikisource.rate_per_sec, WIKISOURCE_RE),
       hathitrust: mk(["catalog.hathitrust.org"], TERMS.hathitrust.rate_per_sec),
       loc: mk(["www.loc.gov", "tile.loc.gov"], TERMS.loc.rate_per_sec),
+      standardebooks: mk(["standardebooks.org"], TERMS.standardebooks.rate_per_sec),
+      librivox: mk(["librivox.org"], TERMS.librivox.rate_per_sec),
+      openstax: mk(["openstax.org"], TERMS.openstax.rate_per_sec),
+      otl: mk(["open.umn.edu"], TERMS.otl.rate_per_sec),
+      doab: mk(["directory.doabooks.org"], TERMS.doab.rate_per_sec),
+      googlebooks: mk(["www.googleapis.com"], TERMS.googlebooks.rate_per_sec),
+      dpla: mk(["api.dp.la"], TERMS.dpla.rate_per_sec),
+      europeana: mk(["api.europeana.eu"], TERMS.europeana.rate_per_sec),
     };
     this.gutenberg = new GutenbergCatalog(this.clients.gutenberg, cfg.dataDir);
   }
 
   async search(o: SearchOptions): Promise<{ books: Book[]; per_source: Record<string, { total?: number; returned?: number; error?: string; skipped?: string }> }> {
     const per: Record<string, { total?: number; returned?: number; error?: string; skipped?: string }> = {};
-    const runners: Record<SourceId, () => Promise<{ total: number; results: LibraryResult[] }>> = {
+    const c = this.clients;
+    const k = (s: SourceId) => keyFor(this.keys, s)!;
+    const runners: Record<SourceId, () => Promise<SourceHits>> = {
       gutenberg: () => this.gutenberg.search(o.query, o.limit, o.language),
       openlibrary: () => this.openLibrarySearch(o.query, o.limit, o.language),
       wikisource: () => this.wikisourceSearch(o.query, o.limit, o.language ?? "en"),
       loc: () => this.locSearch(o.query, o.limit),
       hathitrust: async () => ({ total: 0, results: [] }),
+      standardebooks: async () => {
+        const r = await standardEbooksSearch(c.standardebooks, this.keys, o.query, o.limit, this.seCache);
+        this.seCache = r.cache;
+        return r.hits;
+      },
+      librivox: () => librivoxSearch(c.librivox, o.query, o.limit),
+      openstax: async () => {
+        const r = await openStaxSearch(c.openstax, o.query, o.limit, this.osCache);
+        this.osCache = r.cache;
+        return r.hits;
+      },
+      otl: () => otlSearch(c.otl, o.query, o.limit),
+      doab: () => doabSearch(c.doab, o.query, o.limit),
+      googlebooks: () => googleBooksSearch(c.googlebooks, k("googlebooks"), o.query, o.limit, o.language),
+      dpla: () => dplaSearch(c.dpla, k("dpla"), o.query, o.limit),
+      europeana: () => europeanaSearch(c.europeana, k("europeana"), o.query, o.limit),
     };
-    const picked = o.sources.filter((s) => s !== "hathitrust");
+    let picked = o.sources.filter((s) => s !== "hathitrust");
     if (o.sources.includes("hathitrust")) per.hathitrust = { skipped: "HathiTrust has no search API; it is used to check rights of books found elsewhere" };
+    // Libraries that need a key are skipped, with how to get one, when no key is set.
+    picked = picked.filter((s) => {
+      const info = TERMS[s].api_key;
+      if (info === "none" || !info.required || keyFor(this.keys, s)) return true;
+      per[s] = { skipped: `needs a free API key in ${info.env}. ${info.how_to_get}` };
+      return false;
+    });
     const settled = await Promise.allSettled(picked.map((s) => runners[s]()));
     let all: LibraryResult[] = [];
     settled.forEach((r, i) => {
@@ -483,7 +543,8 @@ export class Library {
         "Project Gutenberg asks programs not to fetch books from its website, so shiphip doesn't. Open the page_url, or search with source openlibrary for an Internet Archive copy to read with ia_read_text",
       );
     }
-    throw new IAHttpError("HathiTrust full texts can't be read through a public API; open the volume's page_url");
+    if (source === "hathitrust") throw new IAHttpError("HathiTrust full texts can't be read through a public API; open the volume's page_url");
+    throw new IAHttpError(`${TERMS[source].name} texts can't be read through shiphip; open the result's page_url or read_online link`);
   }
 
   private async readWikisource(id: string, offset: number, maxChars: number) {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 (2026-12-23)
+
+### Added
+- Eight more libraries in `library_search`: Standard Ebooks, LibriVox (audiobooks), OpenStax and the Open Textbook Library (textbooks), the Directory of Open Access Books, and, with free keys, Google Books, the Digital Public Library of America and Europeana. 13 libraries in all.
+- Optional keys read from the environment only: `SHIPHIP_GOOGLE_BOOKS_KEY`, `SHIPHIP_DPLA_KEY`, `SHIPHIP_EUROPEANA_KEY`, and `SHIPHIP_STANDARD_EBOOKS_EMAIL` for Standard Ebooks' full catalog. Without a key a library is skipped, and `per_source` says how to get one.
+- `library_sources` says whether each key is set (never the key) and lists the libraries left out on purpose, with the reason.
+- Results say what they are (`format`: ebook, audiobook, textbook or item), where to read them online, and who holds them.
+- Licenses from Creative Commons and RightsStatements.org URLs and from license names.
+
+### Changed
+- Volumes of one work ("Part 1", "Vol. II") are grouped as one book.
+- Search credit lists only the libraries that returned something.
+
+### Security
+- Google Books and Europeana keys are sent in headers, never in URLs. Europeana's own links (which carry the key) are never passed on. Any extra header is dropped if a redirect leaves the library's host.
+- The National Academies Press is left out because its robots.txt asks AI agents not to use the site. Standard Ebooks' members-only feed is used only with a member's own email.
+
 ## 1.3.0 (2026-12-23)
 
 ### Added

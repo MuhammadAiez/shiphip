@@ -218,6 +218,193 @@ export function bookText(id: string): string {
   return lines.join("\r\n") + "\u202E\n";
 }
 
+
+// ---------- second group of free libraries ----------
+export const TEST_KEYS = { googleBooks: "AIzaTESTKEY0123456789abcdEFGH", dpla: "0123456789abcdef0123456789abcdef", europeana: "eutestkey99", standardEbooksEmail: "patron@example.com" };
+
+export const SE_ATOM = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><id>https://standardebooks.org/feeds/atom/new-releases</id><title>Standard Ebooks - Newest Ebooks</title>
+<entry>
+  <id>https://standardebooks.org/ebooks/j-j-connington/nemesis-at-raynham-parva</id>
+  <title>Nemesis at Raynham Parva</title>
+  <author><name>J. J. Connington</name><uri>https://standardebooks.org/ebooks/j-j-connington</uri></author>
+  <rights>Public domain in the United States.</rights>
+  <summary type="text">A retired chief constable investigates a spate of murders.</summary>
+  <category scheme="http://purl.org/dc/terms/LCSH" term="Detective and mystery stories"/>
+</entry>
+<entry>
+  <id>https://standardebooks.org/ebooks/h-g-wells/the-time-machine</id>
+  <title>The Time Machine &amp; Other Stories</title>
+  <author><name>H. G. Wells</name></author>
+  <category scheme="http://purl.org/dc/terms/LCSH" term="Time travel -- Fiction"/>
+</entry>
+<entry>
+  <id>https://evil.example.com/ebooks/x/y</id>
+  <title>Bad link</title>
+</entry>
+</feed>`;
+
+export const SE_ATOM_ALL = SE_ATOM.replace("Nemesis at Raynham Parva", "Pride and Prejudice").replace("j-j-connington/nemesis-at-raynham-parva", "jane-austen/pride-and-prejudice").replace("J. J. Connington", "Jane Austen");
+
+const LIBRIVOX_PP = {
+  id: "253",
+  title: "Pride and Prejudice",
+  language: "English",
+  copyright_year: "1813",
+  url_librivox: "https://librivox.org/pride-and-prejudice-by-jane-austen/",
+  url_iarchive: "https://www.archive.org/details/pride_and_prejudice_librivox",
+  totaltime: "13:06:44",
+  authors: [{ id: "155", first_name: "Jane", last_name: "Austen", dob: "1775", dod: "1817" }],
+};
+
+export const OPENSTAX_ITEMS = [
+  {
+    id: 1,
+    meta: { slug: "biology-2e", html_url: "https://openstax.org/details/books/biology-2e", locale: "en" },
+    title: "Biology 2e",
+    book_state: "live",
+    license_name: "Creative Commons Attribution License",
+    license_url: "https://creativecommons.org/licenses/by/4.0/",
+    webview_rex_link: "https://openstax.org/books/biology-2e/pages/1-introduction",
+    book_subjects: [{ subject_name: "Science" }],
+    authors: [{ value: { name: "Mary Ann Clark" } }],
+    publish_date: "2018-03-28",
+  },
+  {
+    id: 2,
+    meta: { slug: "algebra-1", locale: "en" },
+    title: "Algebra 1",
+    book_state: "live",
+    license_name: "Creative Commons Attribution-NonCommercial-ShareAlike License",
+    license_url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    webview_rex_link: "https://evil.example.com/books/algebra",
+    book_subjects: [{ subject_name: "Math" }],
+    authors: [],
+  },
+  { id: 3, meta: { slug: "old-biology" }, title: "Old Biology", book_state: "retired", license_name: "Creative Commons Attribution License" },
+];
+
+const OTL_BIOLOGY = {
+  id: 167,
+  title: "Biology",
+  edition_statement: "2e",
+  copyright_year: 2018,
+  isbn13: "9781947172517",
+  license: "Attribution",
+  language: "eng",
+  description: "Biology 2e covers a two-semester course.",
+  contributors: [
+    { contribution: "Author", first_name: "Mary", middle_name: "Ann", last_name: "Clark" },
+    { contribution: "Illustrator", first_name: "Not", last_name: "Anauthor" },
+  ],
+  subjects: [{ name: "Biology" }],
+  reviews: [{ first_name: "Kate", last_name: "Reviewer", institution_name: "Somewhere College" }],
+  url: "https://open.umn.edu/opentextbooks/textbooks/biology-2e",
+};
+
+const DOAB_ITEMS = [
+  {
+    uuid: "u1",
+    name: "Climate Futures",
+    handle: "20.500.12854/12345",
+    metadata: [
+      { key: "dc.title", value: "Climate Futures" },
+      { key: "dc.contributor.author", value: "Lee, Ada" },
+      { key: "dc.date.issued", value: "2021" },
+      { key: "dc.language", value: "English" },
+      { key: "dc.subject.other", value: "climate change" },
+      { key: "dc.rights.uri", value: "https://creativecommons.org/licenses/by/4.0/" },
+      { key: "oapen.identifier.isbn", value: "978-3-16-148410-0" },
+    ],
+  },
+  { uuid: "u2", name: "Bad", handle: "../../etc", metadata: [] },
+];
+
+const GB_ITEMS = [
+  {
+    id: "s1gVAAAAYAAJ",
+    volumeInfo: { title: "Pride and Prejudice", authors: ["Jane Austen"], publishedDate: "1813", language: "en", industryIdentifiers: [{ type: "OTHER", identifier: "HARVARD:x" }], categories: ["Fiction"] },
+    accessInfo: { viewability: "ALL_PAGES", publicDomain: true },
+  },
+  {
+    id: "abcDEF123456",
+    volumeInfo: { title: "Pride and Prejudice", subtitle: "Annotated", authors: ["Jane Austen"], publishedDate: "2010-05-01", industryIdentifiers: [{ type: "ISBN_13", identifier: "9780307386861" }] },
+    accessInfo: { viewability: "PARTIAL", publicDomain: false },
+  },
+];
+
+const DPLA_DOCS = [
+  {
+    id: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    isShownAt: "https://somelibrary.example.org/item/1",
+    dataProvider: { name: "Example State Library" },
+    rights: "http://rightsstatements.org/vocab/NoC-US/1.0/",
+    sourceResource: { title: ["Pride and prejudice"], creator: ["Austen, Jane, 1775-1817"], date: [{ displayDate: "1894" }], language: [{ name: "English" }], subject: [{ name: "England--Fiction" }] },
+  },
+  { id: "not-an-id", sourceResource: { title: "Bad" } },
+];
+
+function europeanaItems(key: string) {
+  return [
+    {
+      id: "/9200369/webclient_DeliveryManager_pid_2871473",
+      title: ["Pride and Prejudice. Part 1."],
+      dcCreator: ["Austen, Jane", "Austen, Jane"],
+      year: ["1906"],
+      dcLanguage: ["eng"],
+      rights: ["http://creativecommons.org/publicdomain/zero/1.0/"],
+      dataProvider: ["European Library of Information and Culture"],
+      guid: `https://www.europeana.eu/item/9200369/x?utm_campaign=${key}`,
+      link: `https://api.europeana.eu/record/9200369/x.json?wskey=${key}`,
+    },
+  ];
+}
+
+export function moreLibraries(u: URL, init: RequestInit): Response | null {
+  const h = (init.headers ?? {}) as Record<string, string>;
+  const jsonR = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  if (u.hostname === "standardebooks.org") {
+    if (u.pathname === "/feeds/atom/new-releases") return new Response(SE_ATOM, { status: 200, headers: { "content-type": "application/atom+xml" } });
+    if (u.pathname === "/feeds/atom/all") {
+      const want = `Basic ${Buffer.from(`${TEST_KEYS.standardEbooksEmail}:`).toString("base64")}`;
+      if (h.Authorization !== want) return new Response("<html>Patrons only</html>", { status: 401 });
+      return new Response(SE_ATOM_ALL, { status: 200, headers: { "content-type": "application/atom+xml" } });
+    }
+    return new Response("no", { status: 404 });
+  }
+  if (u.hostname === "librivox.org" && u.pathname === "/api/feed/audiobooks/") {
+    const title = (u.searchParams.get("title") ?? "").toLowerCase();
+    if (title === "^pride and prejudice") return jsonR({ books: [LIBRIVOX_PP] });
+    if ((u.searchParams.get("author") ?? "").toLowerCase() === "austen") return jsonR({ books: [{ ...LIBRIVOX_PP, id: "86", title: "Emma", url_librivox: "https://evil.example.com/emma" }] });
+    return jsonR({ error: "Audiobooks could not be found" }, 404);
+  }
+  if (u.hostname === "openstax.org" && u.pathname === "/apps/cms/api/v2/pages/") return jsonR({ meta: { total_count: 3 }, items: OPENSTAX_ITEMS });
+  if (u.hostname === "open.umn.edu" && u.pathname === "/opentextbooks/textbooks.json") {
+    const q = u.searchParams.get("q") ?? "";
+    return jsonR({ data: /biology/i.test(q) ? [OTL_BIOLOGY, { ...OTL_BIOLOGY, id: 9, url: "https://evil.example.com/x" }] : [], links: { total_count: /biology/i.test(q) ? 124 : 0 } });
+  }
+  if (u.hostname === "directory.doabooks.org" && u.pathname === "/rest/search") {
+    if (u.searchParams.get("query") === "blocked") return new Response("You address is not allowed to access this API.", { status: 403 });
+    return jsonR(/climate/i.test(u.searchParams.get("query") ?? "") ? DOAB_ITEMS : []);
+  }
+  if (u.hostname === "www.googleapis.com" && u.pathname === "/books/v1/volumes") {
+    if (u.searchParams.has("key")) return jsonR({ error: { message: "key must be in a header in this test" } }, 400);
+    if (h["X-Goog-Api-Key"] !== TEST_KEYS.googleBooks) return jsonR({ error: { code: 400, message: "API key not valid. Please pass a valid API key." } }, 400);
+    return jsonR({ totalItems: 2, items: /pride/i.test(u.searchParams.get("q") ?? "") ? GB_ITEMS : [] });
+  }
+  if (u.hostname === "api.dp.la" && u.pathname === "/v2/items") {
+    if (u.searchParams.get("api_key") !== TEST_KEYS.dpla) return jsonR({ message: "Invalid or inactive API key" }, 403);
+    return jsonR({ count: 2, docs: /pride/i.test(u.searchParams.get("q") ?? "") ? DPLA_DOCS : [] });
+  }
+  if (u.hostname === "api.europeana.eu" && u.pathname === "/record/v2/search.json") {
+    if (u.searchParams.has("wskey")) return jsonR({ success: false, error: "key must be in a header in this test" }, 400);
+    const key = h["X-Api-Key"] ?? "";
+    if (key !== TEST_KEYS.europeana) return jsonR({ success: false, error: "Invalid API key" }, 401);
+    return jsonR({ apikey: key, success: true, totalResults: 50, items: /pride/i.test(u.searchParams.get("query") ?? "") ? europeanaItems(key) : [] });
+  }
+  return null;
+}
+
 export function makeFakeFetch(opts: FakeOptions = {}) {
   const calls: string[] = [];
   let n = 0;
@@ -234,6 +421,8 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
     if (opts.hugeBody) return new Response("x".repeat(200_000), { status: 200 });
 
     const u = new URL(url);
+    const more = moreLibraries(u, init);
+    if (more) return more;
     if (u.hostname === "archive.org" && u.pathname.startsWith("/download/")) {
       const rest = u.pathname.slice("/download/".length);
       return new Response(null, { status: 302, headers: { location: opts.downloadRedirectTo ?? `https://ia800000.us.archive.org/1/items/${rest}` } });

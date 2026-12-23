@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 export const TOOL_NAME = "shiphip";
 export const REPO_URL = "https://github.com/MuhammadAiez/shiphip";
 
@@ -69,6 +69,22 @@ export interface Config {
   maxCallsPerMin: number;
   breakerThreshold: number;
   breakerCooldownMs: number;
+  /** Optional keys for libraries that need one. Read from the environment only, never logged. */
+  libraryKeys: LibraryKeys;
+}
+
+export interface LibraryKeys {
+  googleBooks?: string;
+  dpla?: string;
+  europeana?: string;
+  /** A Standard Ebooks Patrons Circle email unlocks their full catalog feed. */
+  standardEbooksEmail?: string;
+}
+
+/** A key from the environment, if it looks like one. Anything with spaces or control characters is ignored. */
+function keyEnv(name: string, re: RegExp): string | undefined {
+  const v = process.env[name]?.trim();
+  return v && re.test(v) ? v : undefined;
 }
 
 export function loadConfig(): Config {
@@ -100,5 +116,11 @@ export function loadConfig(): Config {
     maxCallsPerMin: intEnv("IA_MAX_CALLS_PER_MIN", 60, 5, 600),
     breakerThreshold: intEnv("IA_BREAKER_THRESHOLD", 5, 2, 50),
     breakerCooldownMs: intEnv("IA_BREAKER_COOLDOWN_SEC", 30, 5, 600) * 1000,
+    libraryKeys: {
+      googleBooks: keyEnv("SHIPHIP_GOOGLE_BOOKS_KEY", /^[A-Za-z0-9_-]{20,80}$/),
+      dpla: keyEnv("SHIPHIP_DPLA_KEY", /^[A-Za-z0-9]{20,64}$/),
+      europeana: keyEnv("SHIPHIP_EUROPEANA_KEY", /^[A-Za-z0-9_-]{4,64}$/),
+      standardEbooksEmail: keyEnv("SHIPHIP_STANDARD_EBOOKS_EMAIL", /^[^\s@:]{1,64}@[^\s@:]{1,190}\.[a-z]{2,24}$/i),
+    },
   };
 }

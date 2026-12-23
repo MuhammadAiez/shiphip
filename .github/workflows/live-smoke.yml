@@ -18,6 +18,10 @@ jobs:
     timeout-minutes: 15
     env:
       IA_CONTACT: https://github.com/${{ github.repository }}
+      # Optional free keys, from the repository's Actions secrets. Unset secrets are empty and the step is skipped.
+      SHIPHIP_GOOGLE_BOOKS_KEY: ${{ secrets.SHIPHIP_GOOGLE_BOOKS_KEY }}
+      SHIPHIP_DPLA_KEY: ${{ secrets.SHIPHIP_DPLA_KEY }}
+      SHIPHIP_EUROPEANA_KEY: ${{ secrets.SHIPHIP_EUROPEANA_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

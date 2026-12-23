@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.MuhammadAiez/shiphip",
   "title": "shiphip: Internet Archive for agents",
-  "description": "Safe MCP server for the Internet Archive and 5 free libraries: search, read, licenses. No API key.",
+  "description": "Safe MCP server: the Internet Archive and 12 free libraries. Search, read, licenses. No key needed.",
   "repository": {
     "url": "https://github.com/MuhammadAiez/shiphip",
     "source": "github"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "shiphip",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "transport": {
         "type": "stdio"
       },
@@ -29,6 +29,27 @@
           "description": "Contact URL or inbox added to the User-Agent so archive.org can reach the operator",
           "isRequired": false,
           "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SHIPHIP_GOOGLE_BOOKS_KEY",
+          "description": "Free Google Books API key; adds Google Books to library_search",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SHIPHIP_DPLA_KEY",
+          "description": "Free DPLA API key; adds the Digital Public Library of America",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SHIPHIP_EUROPEANA_KEY",
+          "description": "Free Europeana API key; adds Europeana",
+          "isRequired": false,
+          "isSecret": true,
           "format": "string"
         }
       ]

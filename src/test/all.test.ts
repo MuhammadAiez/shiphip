@@ -19,7 +19,7 @@ import { SCRAPE_ITEMS, makeFakeFetch, metadataFor } from "./fixtures.js";
 
 function testConfig(overrides: Partial<Config> = {}): Config {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ia-mcp-test-"));
-  return { ...loadConfig(), dataDir: dir, ratePerSec: 50, cacheTtlMs: 0, ...overrides };
+  return { ...loadConfig(), dataDir: dir, ratePerSec: 50, cacheTtlMs: 0, libraryKeys: {}, ...overrides };
 }
 
 // ---------- input validation ----------
@@ -700,8 +700,14 @@ test("title keys ignore subtitles, edition years and leading articles", () => {
 
 test("every library has terms, a rate limit and an attribution", () => {
   for (const t of Object.values(TERMS)) {
-    assert.ok(t.terms_url.startsWith("https://") && t.rate_per_sec > 0 && t.rate_per_sec <= 1 && t.attribution && t.api_key === "none", t.id);
+    assert.ok(t.terms_url.startsWith("https://") && t.rate_per_sec > 0 && t.rate_per_sec <= 1 && t.attribution, t.id);
+    if (t.api_key !== "none") assert.match(t.api_key.env, /^SHIPHIP_[A-Z_]+$/, t.id);
   }
+  assert.equal(Object.keys(TERMS).length, 13);
+  assert.deepEqual(
+    Object.values(TERMS).filter((t) => t.api_key !== "none" && t.api_key.required).map((t) => t.id),
+    ["googlebooks", "dpla", "europeana"],
+  );
   assert.ok(TERMS.loc.rate_per_sec * 60 < 20, "stays under the Library of Congress limit of 20 requests a minute");
 });
 
@@ -713,7 +719,8 @@ test("MCP: library_search merges one book across libraries, with licenses and re
   assert.equal(b._provenance.trust, "untrusted-public-data");
   const pp = b.data.find((x: any) => titleKey(x.title) === "pride and prejudice");
   assert.ok(pp, JSON.stringify(b.data.map((x: any) => x.title)));
-  assert.deepEqual([...pp.found_in].sort(), ["gutenberg", "loc", "openlibrary", "wikisource"]);
+  assert.deepEqual([...pp.found_in].sort(), ["gutenberg", "librivox", "loc", "openlibrary", "wikisource"]);
+  assert.equal(pp.editions.find((e: any) => e.source === "librivox").format, "audiobook");
   assert.equal(pp.best_license.status, "public_domain");
   assert.equal(pp.free_to_read, true);
   const ol = pp.editions.find((e: any) => e.source === "openlibrary");
@@ -726,7 +733,8 @@ test("MCP: library_search merges one book across libraries, with licenses and re
   assert.equal(g.page_url, "https://www.gutenberg.org/ebooks/1342");
   assert.equal(g.read, null, "Gutenberg books are never fetched by the server");
   assert.ok(b.per_source.loc.total === 47545 && b.per_source.openlibrary.total === 2388);
-  assert.ok(b.credit.length === 5);
+  assert.deepEqual(b.credit.map((c: any) => c.source).sort(), ["gutenberg", "hathitrust", "librivox", "loc", "openlibrary", "wikisource"], "credit only libraries that returned something");
+  for (const s of ["googlebooks", "dpla", "europeana"]) assert.match(b.per_source[s].skipped, /needs a free API key in SHIPHIP_/);
   // Gutenberg: only the catalog file, and only once
   const pgCalls = fake.calls.filter((u) => u.startsWith("https://www.gutenberg.org/"));
   assert.deepEqual(pgCalls, ["https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv"]);
@@ -792,4 +800,154 @@ test("MCP: library_read_text reads Wikisource with chapters and Library of Congr
   const bad = (await client.callTool({ name: "library_read_text", arguments: { source: "loc", id: "badfile" } })) as any;
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /no public text file/);
+});
+
+import { rightsUrlLicense, licenseFromName } from "../library/terms.js";
+import { TEST_KEYS } from "./fixtures.js";
+
+test("licenses from rights URLs and license names", () => {
+  assert.equal(rightsUrlLicense("http://creativecommons.org/publicdomain/zero/1.0/").status, "public_domain");
+  assert.equal(rightsUrlLicense("http://rightsstatements.org/vocab/NoC-US/1.0/").status, "public_domain");
+  assert.deepEqual(rightsUrlLicense("https://creativecommons.org/licenses/by-nc-sa/4.0/"), { status: "open_license", label: "Creative Commons BY-NC-SA 4.0" });
+  assert.equal(rightsUrlLicense("http://rightsstatements.org/vocab/InC/1.0/").status, "check");
+  assert.equal(rightsUrlLicense("https://example.com/whatever").status, "check");
+  assert.equal(licenseFromName("Attribution-NonCommercial-ShareAlike").status, "open_license");
+  assert.equal(licenseFromName("Creative Commons Attribution License").label, "Creative Commons Attribution License");
+  assert.equal(licenseFromName("Free Documentation License (GNU)").status, "open_license");
+  assert.equal(licenseFromName("").status, "check");
+  assert.equal(titleKey("Pride and Prejudice. Part 1."), "pride and prejudice");
+  assert.equal(titleKey("The Iliad, Vol. II"), "iliad");
+  assert.equal(titleKey("Part 1"), "part", "a title that is only a part number keeps it");
+});
+
+test("MCP: Standard Ebooks, OpenStax, Open Textbook Library and DOAB results, with their own rules", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const se = parse(await client.callTool({ name: "library_search", arguments: { query: "time machine", sources: ["standardebooks"] } }));
+  assert.equal(se.data.length, 1);
+  assert.equal(se.data[0].title, "The Time Machine & Other Stories");
+  assert.equal(se.data[0].editions[0].page_url, "https://standardebooks.org/ebooks/h-g-wells/the-time-machine");
+  assert.equal(se.data[0].best_license.status, "public_domain");
+  await client.callTool({ name: "library_search", arguments: { query: "nemesis", sources: ["standardebooks"] } });
+  const seCalls = fake.calls.filter((u) => u.startsWith("https://standardebooks.org/"));
+  assert.deepEqual(seCalls, ["https://standardebooks.org/feeds/atom/new-releases"], "only the public feed, fetched once, never book files");
+
+  const bio = parse(await client.callTool({ name: "library_search", arguments: { query: "biology", sources: ["openstax", "otl"] } }));
+  const os2 = bio.data.flatMap((b: any) => b.editions).filter((e: any) => e.source === "openstax");
+  assert.deepEqual(os2.map((e: any) => e.id), ["biology-2e"], "retired books left out");
+  assert.equal(os2[0].license.status, "open_license");
+  assert.equal(os2[0].read_online, "https://openstax.org/books/biology-2e/pages/1-introduction");
+  const otl = bio.data.flatMap((b: any) => b.editions).filter((e: any) => e.source === "otl");
+  assert.equal(otl.length, 1, "a result linking off the library is dropped");
+  assert.equal(otl[0].title, "Biology (2e)");
+  assert.deepEqual(otl[0].authors, ["Mary Ann Clark"]);
+  assert.ok(!JSON.stringify(bio).includes("Reviewer"), "faculty reviewers' names are left out");
+  assert.equal(bio.per_source.otl.total, 124);
+  const alg = parse(await client.callTool({ name: "library_search", arguments: { query: "algebra", sources: ["openstax"] } }));
+  assert.equal(alg.data[0].editions[0].read_online, undefined, "a read link off openstax.org is dropped");
+  assert.equal(alg.data[0].best_license.label, "Creative Commons Attribution-NonCommercial-ShareAlike License");
+  assert.equal(fake.calls.filter((u) => u.startsWith("https://openstax.org/")).length, 1, "OpenStax list fetched once a day");
+
+  const doab = parse(await client.callTool({ name: "library_search", arguments: { query: "climate", sources: ["doab"] } }));
+  assert.equal(doab.data.length, 1);
+  const d = doab.data[0].editions[0];
+  assert.equal(d.page_url, "https://directory.doabooks.org/handle/20.500.12854/12345");
+  assert.equal(d.license.label, "Creative Commons BY 4.0");
+  assert.deepEqual(d.ids.isbn, ["9783161484100"]);
+  const blocked = parse(await client.callTool({ name: "library_search", arguments: { query: "blocked", sources: ["doab"] } }));
+  assert.match(blocked.per_source.doab.error, /DOAB refused this network/);
+});
+
+test("MCP: LibriVox finds audiobooks by title, then by an author's last name", async () => {
+  const client = await connect(testConfig());
+  const pp = parse(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["librivox"] } }));
+  const e = pp.data[0].editions[0];
+  assert.equal(e.page_url, "https://librivox.org/pride-and-prejudice-by-jane-austen/");
+  assert.deepEqual(e.ids.ia, ["pride_and_prejudice_librivox"]);
+  assert.deepEqual(e.authors, ["Jane Austen"]);
+  assert.equal(e.duration, "13:06:44");
+  const austen = parse(await client.callTool({ name: "library_search", arguments: { query: "austen", sources: ["librivox"] } }));
+  assert.equal(austen.data[0].title, "Emma");
+  assert.match(austen.data[0].editions[0].page_url, /^https:\/\/librivox\.org\/search\?q=Emma$/, "an off-site link is replaced");
+  const none = parse(await client.callTool({ name: "library_search", arguments: { query: "zzzz qqqq", sources: ["librivox"] } }));
+  assert.equal(none.per_source.librivox.returned, 0, "LibriVox's 404 for no matches is just zero results");
+});
+
+test("MCP: Google Books, DPLA and Europeana use your key, skip cleanly without one, and never show it", async () => {
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const base = makeFakeFetch();
+  const spy = async (url: string, init: RequestInit) => {
+    seen.push({ url, headers: { ...(init.headers as Record<string, string>) } });
+    return base.fetchImpl(url, init);
+  };
+  const noKeys = await connect(testConfig(), spy);
+  const skip = parse(await noKeys.callTool({ name: "library_search", arguments: { query: "pride", sources: ["googlebooks", "dpla", "europeana"] } }));
+  assert.equal(skip.data.length, 0);
+  assert.match(skip.per_source.dpla.skipped, /SHIPHIP_DPLA_KEY/);
+  assert.equal(seen.length, 0, "no request without a key");
+  const srcNo = parse(await noKeys.callTool({ name: "library_sources", arguments: {} }));
+  assert.equal(srcNo.sources.find((s: any) => s.id === "europeana").ready, false);
+  assert.ok(srcNo.not_included.some((n: any) => n.name === "National Academies Press"));
+
+  const client = await connect(testConfig({ libraryKeys: TEST_KEYS }), spy);
+  const r = await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["googlebooks", "dpla", "europeana"] } });
+  const out = JSON.stringify(r);
+  for (const k of [TEST_KEYS.googleBooks, TEST_KEYS.dpla, TEST_KEYS.europeana]) assert.ok(!out.includes(k), "a key never appears in results");
+  const b = parse(r);
+  const pp = b.data.find((x: any) => titleKey(x.title) === "pride and prejudice");
+  assert.deepEqual([...pp.found_in].sort(), ["dpla", "europeana", "googlebooks"]);
+  const gb = pp.editions.filter((e: any) => e.source === "googlebooks");
+  assert.equal(gb[0].page_url, "https://books.google.com/books?id=s1gVAAAAYAAJ");
+  assert.equal(gb[0].license.status, "public_domain");
+  assert.equal(gb[0].provider, "Powered by Google Books");
+  assert.ok(b.credit.find((c: any) => c.source === "googlebooks").attribution === "Powered by Google Books");
+  const dp = pp.editions.find((e: any) => e.source === "dpla");
+  assert.equal(dp.page_url, "https://dp.la/item/0f1e2d3c4b5a69788796a5b4c3d2e1f0");
+  assert.equal(dp.license.label, "No copyright in the United States");
+  assert.equal(dp.provider, "Example State Library");
+  const eu = pp.editions.find((e: any) => e.source === "europeana");
+  assert.equal(eu.page_url, "https://www.europeana.eu/item/9200369/webclient_DeliveryManager_pid_2871473");
+  assert.deepEqual(eu.authors, ["Austen, Jane"]);
+  assert.equal(eu.license.status, "public_domain");
+  // Google and Europeana keys go in headers, so they never appear in a URL.
+  const g = seen.find((x) => x.url.startsWith("https://www.googleapis.com/"))!;
+  assert.equal(g.headers["X-Goog-Api-Key"], TEST_KEYS.googleBooks);
+  assert.ok(!seen.some((x) => x.url.includes(TEST_KEYS.googleBooks) || x.url.includes(TEST_KEYS.europeana)));
+  const src = parse(await client.callTool({ name: "library_sources", arguments: {} }));
+  assert.equal(src.sources.find((s: any) => s.id === "googlebooks").key_set, true);
+  assert.ok(!JSON.stringify(src).includes(TEST_KEYS.dpla));
+
+  const wrong = await connect(testConfig({ libraryKeys: { googleBooks: "AIzaWRONGKEY0123456789abcdEFGH", dpla: "f".repeat(32), europeana: "nope1234" } }), spy);
+  const w = parse(await wrong.callTool({ name: "library_search", arguments: { query: "pride", sources: ["googlebooks", "dpla", "europeana"] } }));
+  assert.match(w.per_source.googlebooks.error, /isn't valid/);
+  assert.match(w.per_source.dpla.error, /refused the key in SHIPHIP_DPLA_KEY/);
+  assert.match(w.per_source.europeana.error, /refused the key in SHIPHIP_EUROPEANA_KEY/);
+  assert.ok(!JSON.stringify(w).includes("WRONGKEY"));
+});
+
+test("Standard Ebooks: a Patrons Circle email searches the whole catalog", async () => {
+  const client = await connect(testConfig({ libraryKeys: { standardEbooksEmail: TEST_KEYS.standardEbooksEmail } }));
+  const b = parse(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["standardebooks"] } }));
+  assert.equal(b.data[0].editions[0].page_url, "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice");
+  assert.ok(!JSON.stringify(b).includes("patron@example.com"));
+  const bad = await connect(testConfig({ libraryKeys: { standardEbooksEmail: "someone@example.com" } }));
+  const w = parse(await bad.callTool({ name: "library_search", arguments: { query: "pride", sources: ["standardebooks"] } }));
+  assert.match(w.per_source.standardebooks.error, /didn't accept the Patrons Circle email/);
+});
+
+test("http: extra headers such as API keys are dropped when a redirect leaves the first host", async () => {
+  const sent: { host: string; key?: string }[] = [];
+  const f = async (url: string, init: RequestInit) => {
+    const h = init.headers as Record<string, string>;
+    const u = new URL(url);
+    sent.push({ host: u.hostname, key: h["X-Api-Key"] });
+    if (u.hostname === "a.example.org") return new Response(null, { status: 302, headers: { location: "https://b.example.org/x" } });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const c = new IAClient(testConfig(), f, { hostPolicy: { hosts: new Set(["a.example.org", "b.example.org"]) }, ratePerSec: 50 });
+  await c.getJson("https://a.example.org/x", { headers: { "X-Api-Key": "secret" } });
+  assert.deepEqual(sent, [
+    { host: "a.example.org", key: "secret" },
+    { host: "b.example.org", key: undefined },
+  ]);
 });

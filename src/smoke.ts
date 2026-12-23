@@ -133,19 +133,47 @@ export async function smokeMain(): Promise<void> {
 
   await step("library_sources", async () => {
     const b = body(await client.callTool({ name: "library_sources", arguments: {} }));
-    if (b.sources.length !== 5) throw new Error("expected 5 libraries");
+    if (b.sources.length !== 13) throw new Error("expected 13 libraries");
   });
 
   await step("library_search (pride and prejudice, all libraries)", async () => {
     const b = body(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", limit: 3 } }));
-    const answered = Object.entries(b.per_source as Record<string, { error?: string; returned?: number }>);
-    for (const [s, r] of answered) console.log(`      ${s}: ${r.error ? `ERROR ${r.error}` : `${r.returned ?? 0} returned`}`);
-    const failed = answered.filter(([, r]) => r.error);
+    const answered = Object.entries(b.per_source as Record<string, { error?: string; returned?: number; skipped?: string }>);
+    for (const [s, r] of answered) console.log(`      ${s}: ${r.error ? `ERROR ${r.error}` : r.skipped && !r.returned ? `skipped (${r.skipped.slice(0, 60)}…)` : `${r.returned ?? 0} returned`}`);
+    // DOAB refuses cloud servers; that is reported, not a failure of shiphip.
+    const failed = answered.filter(([s, r]) => r.error && !(s === "doab" && /refused this network/.test(r.error)));
     if (failed.length) throw new Error(`${failed.map(([s]) => s).join(", ")} failed`);
     const top = b.data[0];
     console.log(`      top: ${top.title} — found in ${top.found_in.join(", ")}; ${top.best_license.label}`);
     if (!b.data.some((x: { found_in: string[] }) => x.found_in.length >= 2)) throw new Error("no book was matched across libraries");
   });
+
+  // Each of the newer libraries on its own, with a query it should answer.
+  const one = async (source: string, query: string, needKey?: string) =>
+    step(`library_search (${source}: ${query})`, async () => {
+      if (needKey && !process.env[needKey]) {
+        console.log(`      SKIP: ${needKey} is not set (add it as a GitHub Actions secret to check this library)`);
+        return;
+      }
+      const b = body(await client.callTool({ name: "library_search", arguments: { query, sources: [source], limit: 3, check_hathitrust: false } }));
+      const r = b.per_source[source] ?? {};
+      if (r.error && source === "doab" && /refused this network/.test(r.error)) {
+        console.log(`      SKIP: ${r.error}`);
+        return;
+      }
+      if (r.error) throw new Error(r.error);
+      const first = b.data[0];
+      console.log(`      ${r.returned} returned${first ? `; first: ${first.title} (${first.best_license.label})` : ""}`);
+      if (source !== "standardebooks" && !b.data.length) throw new Error("no results");
+    });
+  await one("standardebooks", "the");
+  await one("librivox", "pride and prejudice");
+  await one("openstax", "biology");
+  await one("otl", "biology");
+  await one("doab", "climate");
+  await one("googlebooks", "pride and prejudice", "SHIPHIP_GOOGLE_BOOKS_KEY");
+  await one("dpla", "pride and prejudice", "SHIPHIP_DPLA_KEY");
+  await one("europeana", "pride and prejudice", "SHIPHIP_EUROPEANA_KEY");
 
   await step("library_check_rights (HathiTrust, OCLC 424023)", async () => {
     const b = body(await client.callTool({ name: "library_check_rights", arguments: { id_type: "oclc", id: "424023" } }));
