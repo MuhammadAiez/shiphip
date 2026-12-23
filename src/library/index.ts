@@ -492,22 +492,25 @@ export class Library {
     const [, lang, title] = m;
     const c = this.clients.wikisource;
     const host = this.wsHost(lang!);
+    // Rendered page HTML, because most Wikisource texts are transcluded from scanned pages and
+    // the plain-text extracts API returns nothing for them (checked live 2026-12-23).
     const url = c.url(host, "/w/api.php", {
-      action: "query",
-      prop: "extracts|info",
-      explaintext: 1,
-      exsectionformat: "plain",
-      inprop: "url",
-      titles: title,
+      action: "parse",
+      page: title,
+      prop: "text",
       redirects: 1,
+      disablelimitreport: 1,
+      disableeditsection: 1,
       format: "json",
       formatversion: 2,
       maxlag: 5,
     });
-    const res = await c.getJson<{ query?: { pages?: { title?: string; missing?: boolean; extract?: string; fullurl?: string }[] } }>(url);
-    const page = res?.query?.pages?.[0];
-    if (!page || page.missing) throw new IAHttpError("No such page on Wikisource");
-    const full = cleanBody(String(page.extract ?? "")).replace(/\n{3,}/g, "\n\n").trim();
+    const res = await c.getJson<{ parse?: { title?: string; text?: string }; error?: { code?: string; info?: string } }>(url, { allowErrorJson: true });
+    if (res?.error || !res?.parse) {
+      throw new IAHttpError(res?.error?.code === "missingtitle" ? "No such page on Wikisource" : `Wikisource: ${cleanText(res?.error?.info, 160) || "could not read the page"}`);
+    }
+    const page = { title: cleanText(res.parse.title, 250), fullurl: `https://${host}/wiki/${encodeURIComponent(cleanText(res.parse.title, 250).replace(/ /g, "_"))}` };
+    const full = wikisourceText(String(res.parse.text ?? ""));
     // Chapters of a work are subpages ("Title/Chapter 1"); list them so the agent can read one.
     const partsUrl = c.url(host, "/w/api.php", {
       action: "query",
@@ -522,7 +525,10 @@ export class Library {
     let parts: string[] = [];
     try {
       const pr = await c.getJson<{ query?: { allpages?: { title?: string }[] } }>(partsUrl);
-      parts = (pr?.query?.allpages ?? []).map((p) => cleanText(p.title, 250)).filter(Boolean);
+      parts = (pr?.query?.allpages ?? [])
+        .map((p) => cleanText(p.title, 250))
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
     } catch {
       parts = [];
     }
@@ -532,7 +538,7 @@ export class Library {
       source: "wikisource" as const,
       id: `${lang}:${cleanText(page.title, 250)}`,
       title: cleanText(page.title, 250),
-      page_url: typeof page.fullurl === "string" && page.fullurl.startsWith(`https://${host}/`) ? page.fullurl : "",
+      page_url: page.fullurl,
       offset,
       chars_returned: text.length,
       total_chars: full.length,
@@ -579,6 +585,26 @@ export class Library {
       text,
     };
   }
+}
+
+/** Rendered Wikisource HTML to readable text: drop page numbers, references and navigation, keep paragraphs. */
+export function wikisourceText(html: string): string {
+  let h = html
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<span[^>]*class="[^"]*\b(pagenum|ws-pagenum|reference|mw-editsection)\b[^"]*"[^>]*>[\s\S]*?<\/span>/gi, " ")
+    .replace(/<sup[^>]*class="[^"]*reference[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, " ")
+    .replace(/<\/(p|div|li|h[1-6]|tr|blockquote|dd|dt)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n");
+  h = stripHtml(h).replace(/&#(\d+);/g, (_, n) => {
+    const c = Number(n);
+    return c > 31 && c < 0x10ffff ? String.fromCodePoint(c) : " ";
+  });
+  return cleanBody(h)
+    .split("\n")
+    .map((l) => l.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function locResult(d: Record<string, unknown>): LibraryResult | null {

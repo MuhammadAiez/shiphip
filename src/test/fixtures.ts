@@ -285,7 +285,19 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
           },
         });
       }
-      if (list === "allpages") return jsonR({ query: { allpages: [{ title: "Pride and Prejudice (1817)/Chapter 1" }, { title: "Pride and Prejudice (1817)/Chapter 2" }] } });
+      if (list === "allpages") {
+        return jsonR({ query: { allpages: [{ title: "Pride and Prejudice (1817)/Chapter 1" }, { title: "Pride and Prejudice (1817)/Chapter 10" }, { title: "Pride and Prejudice (1817)/Chapter 2" }] } });
+      }
+      if (u.searchParams.get("action") === "parse") {
+        const pg = u.searchParams.get("page");
+        if (pg === "Nope") return new Response(JSON.stringify({ error: { code: "missingtitle", info: "The page you specified doesn't exist." } }), { status: 200, headers: { "content-type": "application/json" } });
+        return jsonR({
+          parse: {
+            title: pg,
+            text: '<div class="mw-parser-output"><style>.x{}</style><p><span class="pagenum ws-pagenum">[5]</span>It is a truth universally acknowledged,\u202E that a single man<sup class="reference">[1]</sup></p><p>in possession of a good fortune, must be in want of a wife.</p></div>',
+          },
+        });
+      }
       const t = u.searchParams.get("titles");
       if (t === "Nope") return jsonR({ query: { pages: [{ title: "Nope", missing: true }] } });
       return jsonR({ query: { pages: [{ title: t, fullurl: `https://en.wikisource.org/wiki/${encodeURIComponent(t ?? "")}`, extract: "It is a truth universally acknowledged,\u202E that a single man\n\n\n\nin possession of a good fortune, must be in want of a wife." }] } });

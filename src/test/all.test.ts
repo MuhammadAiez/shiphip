@@ -776,8 +776,9 @@ test("MCP: library_check_rights reports every volume and the most open one", asy
 test("MCP: library_read_text reads Wikisource with chapters and Library of Congress text by range", async () => {
   const client = await connect(testConfig());
   const w = parse(await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "en:Pride and Prejudice (1817)" } }));
-  assert.match(w.data.text, /^It is a truth universally acknowledged, that a single man\n\nin possession/);
-  assert.equal(w.data.parts[0].id, "en:Pride and Prejudice (1817)/Chapter 1");
+  assert.equal(w.data.text, "It is a truth universally acknowledged, that a single man\nin possession of a good fortune, must be in want of a wife.");
+  assert.deepEqual(w.data.parts.map((p: any) => p.id), ["en:Pride and Prejudice (1817)/Chapter 1", "en:Pride and Prejudice (1817)/Chapter 2", "en:Pride and Prejudice (1817)/Chapter 10"], "chapters in natural order");
+  assert.equal(w.data.page_url, "https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)");
   assert.match(w.credit[0].attribution, /CC BY-SA/);
   const missing = (await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "en:Nope" } })) as any;
   assert.equal(missing.isError, true);
