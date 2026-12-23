@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 13) throw new Error(`expected 13 tools, got ${tools.length}`);
+    if (tools.length !== 17) throw new Error(`expected 17 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -129,6 +129,40 @@ export async function smokeMain(): Promise<void> {
     }
     const b = body(r);
     console.log(`      ${b.data.from.timestamp} -> ${b.data.to.timestamp}: +${b.data.summary.added} -${b.data.summary.removed} lines, similarity ${b.data.summary.similarity}`);
+  });
+
+  await step("library_sources", async () => {
+    const b = body(await client.callTool({ name: "library_sources", arguments: {} }));
+    if (b.sources.length !== 5) throw new Error("expected 5 libraries");
+  });
+
+  await step("library_search (pride and prejudice, all libraries)", async () => {
+    const b = body(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", limit: 3 } }));
+    const answered = Object.entries(b.per_source as Record<string, { error?: string; returned?: number }>);
+    for (const [s, r] of answered) console.log(`      ${s}: ${r.error ? `ERROR ${r.error}` : `${r.returned ?? 0} returned`}`);
+    const failed = answered.filter(([, r]) => r.error);
+    if (failed.length) throw new Error(`${failed.map(([s]) => s).join(", ")} failed`);
+    const top = b.data[0];
+    console.log(`      top: ${top.title} — found in ${top.found_in.join(", ")}; ${top.best_license.label}`);
+    if (!b.data.some((x: { found_in: string[] }) => x.found_in.length >= 2)) throw new Error("no book was matched across libraries");
+  });
+
+  await step("library_check_rights (HathiTrust, OCLC 424023)", async () => {
+    const b = body(await client.callTool({ name: "library_check_rights", arguments: { id_type: "oclc", id: "424023" } }));
+    if (!b.data.found || !b.data.volumes.length) throw new Error("no volumes");
+    console.log(`      ${b.data.title}: ${b.data.volumes.length} volume(s); best: ${b.data.best.license.label}`);
+  });
+
+  await step("library_read_text (Wikisource chapter)", async () => {
+    const b = body(await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "en:Pride and Prejudice (1817)/Chapter 1", max_chars: 1000 } }));
+    if (!/truth universally acknowledged/i.test(b.data.text)) throw new Error("unexpected text");
+    console.log(`      ${b.data.total_chars} chars; starts: ${b.data.text.slice(0, 60).replace(/\n/g, " ")}`);
+  });
+
+  await step("library_read_text (Library of Congress book)", async () => {
+    const b = body(await client.callTool({ name: "library_read_text", arguments: { source: "loc", id: "18001222", max_chars: 1000 } }));
+    if (!b.data.text) throw new Error("empty text");
+    console.log(`      ${b.data.bytes_returned} of ${b.data.total_bytes} bytes from ${b.data.text_file}`);
   });
 
   await step("ia_wayback_check (example.com)", async () => {

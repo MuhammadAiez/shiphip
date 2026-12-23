@@ -1,8 +1,10 @@
 # shiphip
 
-**The Internet Archive, made safe and useful for AI agents.**
+**The Internet Archive and five free libraries, made safe and useful for AI agents.**
 
 shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers, find what was said on TV news, and see exactly what changed on any web page.
+
+**One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource and the Library of Congress at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license: public domain, open license, free to read, borrow only, or catalog only. Each library's terms are built in: what shiphip may use, how fast it may ask, and how to credit it.
 
 No API key. No account. Nothing is ever written to archive.org.
 
@@ -22,6 +24,7 @@ Then ask:
 - *"Find papers on climate change and malaria and quote the key passages."*
 - *"What did TV news say about this week's winter storms? Link the clips."*
 - *"What changed on example.com between its last two Wayback snapshots?"*
+- *"Find a free copy of Frankenstein and read me the first chapter."*
 
 ## Why shiphip
 
@@ -34,6 +37,7 @@ Then ask:
 | Untrusted text | Cleaned, length-capped, injection-flagged, wrapped in a provenance envelope | Goes straight into the model |
 | Being a good citizen | 1 request/s, Retry-After, backoff, cache, shared in-flight requests, circuit breaker, descriptive User-Agent | Easy to get rate-limited or blocked |
 | Your network | Host allowlist; private and internal URLs refused; never fetches the URLs it looks up | Up to you |
+| Free books from many libraries | One search over 5 libraries, merged by book, with a license on every result and each library's terms enforced | A different API, key and rulebook per library |
 | Accountability | Hash-chained audit log of every tool call (arguments stored only as a hash) | None |
 
 ## Tools
@@ -51,6 +55,10 @@ Then ask:
 | `ia_wayback_check` | Closest Wayback snapshot of a URL | archive.org |
 | `ia_wayback_snapshots` | Captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
 | `ia_wayback_diff` | What changed on a page: lines added and removed between two snapshots (default: the two newest different ones), with a similarity score | web.archive.org |
+| `library_search` | One search across Project Gutenberg, Open Library, Wikisource and the Library of Congress, with HathiTrust rights checks. Grouped by book, a license on every result, `free_to_read_only` filter | the libraries |
+| `library_read_text` | Read a Wikisource text (with its chapter list) or a Library of Congress digitized book, paging with `next_offset` | wikisource.org, loc.gov |
+| `library_check_rights` | Is this book free to read? HathiTrust rights for every digitized volume, by OCLC, ISBN, LCCN or HathiTrust ID | hathitrust.org |
+| `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license and how to credit it | none |
 | `ia_list_digests` | Saved digests and the last daily run | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
@@ -183,13 +191,28 @@ Marked invalid and never kept: spam words, adult spam, link-farm descriptions, `
 
 Every item gets tags such as `dataset`, `machine-readable-text`, `open-license`, `code`, `web-archive`, `government`, `academic`, `news` and `historical`, so an agent can ask for exactly what it needs.
 
+## The free libraries and their terms
+
+shiphip follows each library's published rules in code, and `library_sources` returns them to the agent so it can tell a user how a result may be used.
+
+| Library | What shiphip uses | Speed it keeps | Default license |
+|---|---|---|---|
+| [Project Gutenberg](https://www.gutenberg.org/policy/robot_access) | Only the weekly public-domain catalog file, downloaded at most once a week and searched locally. Its website is for people, so shiphip never crawls it or fetches books from it | 1 request per 2 s | Public domain in the USA |
+| [Open Library](https://openlibrary.org/developers/api) | The search API with an identifying User-Agent; no bulk downloads. Free scans are read through `ia_read_text` | 1 request/s | Per edition: free scan, borrow, or catalog only |
+| [Wikisource](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) | The MediaWiki API of each language's Wikisource, with a descriptive User-Agent and `maxlag=5` | 1 request/s | Public-domain texts; pages CC BY-SA 4.0, credit Wikisource |
+| [HathiTrust](https://www.hathitrust.org/bib_api) | The Bibliographic API, for a few lookups by ID (it is not a search API) | 1 request/s | Per volume, from HathiTrust's rights code |
+| [Library of Congress](https://www.loc.gov/apis/json-and-yaml/working-within-limits/) | The loc.gov JSON API and the public text files it links | 1 request per 4 s (limit is 20 a minute) | Per item; check its rights statement |
+
+Each library gets its own HTTP client with its own host allowlist and rate limiter, so a slow library never slows the others, and a failing one shows up in `per_source` without breaking the search. Public domain in the USA may not be public domain in your country.
+
 ## Security design
 
 | Risk | What shiphip does |
 |---|---|
 | Server used to reach other hosts (SSRF) | Requests go only to `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts. Redirects that leave those hosts are refused, except archive.org's own download nodes (`ia*.us.archive.org`), and only for file downloads. Plain HTTP, credentials and custom ports are refused |
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
-| Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call |
+| Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call. `library_read_text` reads only Wikisource pages and Library of Congress text files on `tile.loc.gov/storage-services/public/` |
+| Other hosts | Each library client may reach only its own hosts: `www.gutenberg.org` (catalog file only), `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov` and `tile.loc.gov`. Links to other sites in library data are dropped |
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
 | Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap, per-minute tool-call budget, backoff on 429/5xx honouring `Retry-After`, a circuit breaker, a 15-minute LRU cache, shared in-flight requests, and a descriptive User-Agent as archive.org's bot guidance asks |
@@ -242,7 +265,8 @@ All optional, as environment variables (in the `env` block of your client config
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 13 tools, 3 prompts, resources
+src/server.ts      MCP server: 17 tools, 3 prompts, resources
+src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
 src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)

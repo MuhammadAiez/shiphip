@@ -9,8 +9,8 @@ Everything here is prepared but **not done**. Each step makes something public, 
 3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
 4. **Publish to npm.**
    - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
-   - Create a GitHub release with tag `v1.2.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
-   - Check `npx -y shiphip --version` prints `1.2.0`.
+   - Create a GitHub release with tag `v1.3.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
+   - Check `npx -y shiphip --version` prints `1.3.0`.
 5. **List in the official MCP Registry** (needs step 4 first):
    ```bash
    mcp-publisher login github     # as MuhammadAiez
@@ -24,7 +24,7 @@ Everything here is prepared but **not done**. Each step makes something public, 
 ## Draft texts
 
 ### One line (registry, directories)
-Read-only Internet Archive MCP server: new-item digest, search, item text, Wayback. No API key.
+Safe MCP server for the Internet Archive and 5 free libraries: search, read, licenses. No API key.
 
 ### awesome-mcp-servers entry (Search / Data section)
 ```
@@ -32,19 +32,21 @@ Read-only Internet Archive MCP server: new-item digest, search, item text, Wayba
 ```
 
 ### Show HN
-**Title:** Show HN: shiphip – the Internet Archive as a safe MCP server for AI agents
+**Title:** Show HN: shiphip – one MCP server for the Internet Archive and five free libraries, with their terms built in
 
 **Text:**
 About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is a read-only MCP server that scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
 
 Agents can also search the archive, read the text of books and newspapers by byte range, search inside research papers, search TV news captions (with a link to the exact moment), and see what changed on a page between two Wayback snapshots. Everything from archive.org is cleaned, length-capped and returned inside a provenance envelope marked untrusted. Requests are limited to archive.org hosts at 1 request per second with backoff, caching and a circuit breaker, and every tool call goes into a hash-chained audit log.
 
+It also searches Project Gutenberg, Open Library, Wikisource and the Library of Congress in one call, checks HathiTrust for rights, groups results by book and labels each with its license. Every library's rules are enforced in code: Gutenberg only through its weekly catalog file, the Library of Congress under its 20-requests-a-minute limit, a descriptive User-Agent and maxlag for Wikisource.
+
 Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
 
 ### Reddit (r/mcp)
 **Title:** I built a read-only Internet Archive MCP server that vets each day's new uploads for agents
 
-**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 13 tools, and a question to the community: "What would you want an agent to do with the archive?"
+**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 17 tools, and a question to the community: "What would you want an agent to do with the archive?"
 
 ### X / LinkedIn
 Your AI agent can now read the Internet Archive safely.
@@ -54,6 +56,7 @@ shiphip is an open-source MCP server that:
 • searches the archive and reads book and newspaper text
 • finds passages inside research papers and quotes from TV news
 • shows what changed on any page between Wayback snapshots
+• searches 5 free libraries at once, with a license on every book
 
 No API key. Read-only. `npx -y shiphip`
 github.com/MuhammadAiez/shiphip

@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.MuhammadAiez/shiphip",
   "title": "shiphip: Internet Archive for agents",
-  "description": "Read-only Internet Archive MCP server: new-item digest, search, item text, Wayback. No API key.",
+  "description": "Safe MCP server for the Internet Archive and 5 free libraries: search, read, licenses. No API key.",
   "repository": {
     "url": "https://github.com/MuhammadAiez/shiphip",
     "source": "github"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "shiphip",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "transport": {
         "type": "stdio"
       },

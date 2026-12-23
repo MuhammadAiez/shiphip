@@ -62,3 +62,17 @@ archive.org's APIs. **Done** items shipped in v1.1.0.
 | No contributor path | **Done:** CONTRIBUTING.md, issue and PR templates, CHANGELOG.md |
 | No demo | Next: record a 30-second terminal or Claude Desktop clip from a real run and put it at the top of the README |
 | Discoverability | Ready: draft listing texts in docs/LAUNCH.md (MCP Registry, awesome-mcp-servers, Glama, Smithery, PulseMCP, Show HN, Reddit) |
+
+## 6. Free libraries (1.3.0 and next)
+
+Plan agreed on 2026-12-23: one server that searches many free libraries, follows each one's terms in code, and labels every result with its license.
+
+| Step | Status |
+|---|---|
+| Project Gutenberg, Open Library, Wikisource, HathiTrust rights, Library of Congress | **Done (1.3.0)** |
+| Read Gutenberg books without touching gutenberg.org: through their Internet Archive copies (identifiers ending in `gut`) | Next |
+| DPLA and Europeana (free API keys, so they're opt-in through `IA_DPLA_KEY` and `IA_EUROPEANA_KEY`) | Next |
+| Standard Ebooks (OPDS feed), LibriVox (audiobooks API), OpenStax, Open Textbook Library, DOAB, National Academies Press | Next, after reading each site's terms |
+| Google Books (free key, preview links only) | Later |
+| Libby/OverDrive, Hoopla | Not planned: they need a personal library card and are for personal use |
+| ManyBooks, InfoBooks, Smashwords | Not planned: no public data feed |

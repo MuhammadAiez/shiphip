@@ -6,6 +6,19 @@ import type { Config } from "./config.js";
  */
 export const ALLOWED_HOSTS = new Set(["archive.org", "web.archive.org"]);
 
+/** Who a client may talk to: exact host names and, optionally, a pattern (e.g. language wikis). */
+export interface HostPolicy {
+  hosts: Set<string>;
+  pattern?: RegExp;
+}
+
+export interface ClientOptions {
+  /** Hosts this client may reach (default: archive.org and web.archive.org). */
+  hostPolicy?: HostPolicy;
+  /** Requests per second for this client (default: IA_RATE_PER_SEC). */
+  ratePerSec?: number;
+}
+
 /**
  * archive.org serves file downloads from numbered storage nodes (for example
  * ia800300.us.archive.org or dn720004.ca.archive.org). A download may only be *redirected*
@@ -73,11 +86,33 @@ export class IAClient {
   private openUntil = 0;
   public stats = { requests: 0, cacheHits: 0, coalesced: 0, retries: 0, errors: 0, rateLimited: 0, breakerTrips: 0 };
 
+  private readonly policy: HostPolicy;
+  private readonly rate: number;
+
   constructor(
     private readonly cfg: Config,
     private readonly fetchImpl: FetchLike = (u, i) => fetch(u, i),
+    opts: ClientOptions = {},
   ) {
-    this.tokens = Math.max(1, cfg.ratePerSec);
+    this.policy = opts.hostPolicy ?? { hosts: ALLOWED_HOSTS };
+    this.rate = opts.ratePerSec ?? cfg.ratePerSec;
+    this.tokens = 1;
+  }
+
+  /** Build a URL for one of this client's hosts from validated parts. */
+  url(host: string, pathname: string, params: Record<string, string | number | boolean | undefined> = {}): string {
+    if (!this.hostAllowed(host)) throw new IAHttpError(`Host not allowed: ${host}`);
+    const u = new URL(`https://${host}`);
+    u.pathname = pathname;
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined) continue;
+      u.searchParams.set(k, String(v));
+    }
+    return u.toString();
+  }
+
+  private hostAllowed(host: string): boolean {
+    return this.policy.hosts.has(host) || (this.policy.pattern?.test(host) ?? false);
   }
 
   static buildUrl(host: string, pathname: string, params: Record<string, string | number | boolean | undefined>): string {
@@ -107,7 +142,7 @@ export class IAClient {
       throw new IAHttpError("Invalid URL");
     }
     if (u.protocol !== "https:") throw new IAHttpError("Only HTTPS is allowed");
-    const okHost = ALLOWED_HOSTS.has(u.hostname) || (allowDownloadNodes && DOWNLOAD_NODE_RE.test(u.hostname));
+    const okHost = this.hostAllowed(u.hostname) || (allowDownloadNodes && DOWNLOAD_NODE_RE.test(u.hostname));
     if (!okHost) throw new IAHttpError(`Host not allowed: ${u.hostname}`);
     if (u.username || u.password) throw new IAHttpError("Credentials in URL are not allowed");
     if (u.port) throw new IAHttpError("Custom ports are not allowed");
@@ -119,13 +154,13 @@ export class IAClient {
       const now = Date.now();
       const elapsed = (now - this.lastRefill) / 1000;
       this.lastRefill = now;
-      const burst = Math.max(1, Math.ceil(this.cfg.ratePerSec));
-      this.tokens = Math.min(burst, this.tokens + elapsed * this.cfg.ratePerSec);
+      const burst = Math.max(1, Math.ceil(this.rate));
+      this.tokens = Math.min(burst, this.tokens + elapsed * this.rate);
       if (this.tokens >= 1) {
         this.tokens -= 1;
         return;
       }
-      await sleep(Math.ceil(((1 - this.tokens) / this.cfg.ratePerSec) * 1000));
+      await sleep(Math.ceil(((1 - this.tokens) / this.rate) * 1000));
     }
   }
 
@@ -198,18 +233,19 @@ export class IAClient {
    */
   private async fetchRaw(
     url: string,
-    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean; timeoutMs?: number; allowErrorJson?: boolean },
+    opts: { retries?: number; accept: string; range?: string; maxBytes?: number; allowDownloadNodes?: boolean; timeoutMs?: number; allowErrorJson?: boolean; largeFile?: boolean },
   ): Promise<RawResponse> {
     this.assertAllowed(url);
     if (Date.now() < this.openUntil) {
       throw new IAHttpError(
-        `archive.org looks unavailable right now, so requests are paused for ${Math.ceil((this.openUntil - Date.now()) / 1000)} s. Try again shortly.`,
+        `${new URL(url).hostname} looks unavailable right now, so requests are paused for ${Math.ceil((this.openUntil - Date.now()) / 1000)} s. Try again shortly.`,
         undefined,
         true,
       );
     }
     const maxRetries = opts.retries ?? 3;
-    const cap = Math.min(opts.maxBytes ?? this.cfg.maxResponseBytes, this.cfg.maxResponseBytes);
+    // largeFile is only used for whole catalog files (Project Gutenberg's weekly CSV, about 21 MB).
+    const cap = opts.largeFile ? Math.min(opts.maxBytes ?? 48 * 1024 * 1024, 48 * 1024 * 1024) : Math.min(opts.maxBytes ?? this.cfg.maxResponseBytes, this.cfg.maxResponseBytes);
     let attempt = 0;
     let redirects = 0;
     let lastErr: unknown;
@@ -252,12 +288,13 @@ export class IAClient {
           const msg =
             res.status === 429 && new URL(url).hostname === "web.archive.org"
               ? "The Wayback Machine is limiting requests from this network (429). This is common on cloud servers; try again later or from another network."
-              : `archive.org returned ${res.status}`;
+              : `${new URL(url).hostname} returned ${res.status}`;
           throw Object.assign(new IAHttpError(msg, res.status, true), { wait });
         }
         if (text === undefined) {
           await res.body?.cancel().catch(() => undefined);
-          const msg = res.status === 404 ? "Not found on archive.org" : res.status === 416 ? "Offset is past the end of the file" : `archive.org returned ${res.status}`;
+          const host = new URL(url).hostname;
+          const msg = res.status === 404 ? `Not found on ${host}` : res.status === 416 ? "Offset is past the end of the file" : `${host} returned ${res.status}`;
           throw new IAHttpError(msg, res.status, false);
         }
         this.consecutiveFailures = 0;
@@ -269,8 +306,9 @@ export class IAClient {
         if (!retryable || attempt >= maxRetries) {
           this.stats.errors++;
           if (retryable) this.noteFailure();
-          if (isAbort) throw new IAHttpError("archive.org request timed out", undefined, true);
-          if (err instanceof TypeError) throw new IAHttpError("Could not reach archive.org (network error). Check the internet connection or proxy.", undefined, true);
+          const host = new URL(url).hostname;
+          if (isAbort) throw new IAHttpError(`${host} request timed out`, undefined, true);
+          if (err instanceof TypeError) throw new IAHttpError(`Could not reach ${host} (network error). Check the internet connection or proxy.`, undefined, true);
           throw err;
         }
         this.stats.retries++;
@@ -319,7 +357,7 @@ export class IAClient {
       try {
         parsed = JSON.parse(res.text);
       } catch {
-        throw new IAHttpError("archive.org returned a response that is not JSON", res.status, false);
+        throw new IAHttpError(`${new URL(url).hostname} returned a response that is not JSON (it may be busy or showing a check page)`, res.status, false);
       }
       if (useCache && res.status < 400) this.cacheSet(url, parsed);
       return parsed as T;
@@ -382,6 +420,36 @@ export class IAClient {
       }
       const out: ArchivedPage = { text: res.text, contentType, finalUrl: res.finalUrl };
       this.cacheSet(key, out);
+      return out;
+    });
+  }
+
+  /** GET a plain-text resource (a catalog file or a text derivative) from an allowed host. */
+  async getText(url: string, opts: { range?: { offset: number; length: number }; largeFile?: boolean; maxBytes?: number; timeoutMs?: number } = {}): Promise<TextSlice> {
+    this.assertAllowed(url);
+    const key = `txt ${url} ${opts.range ? `${opts.range.offset}+${opts.range.length}` : "all"}`;
+    const hit = opts.largeFile ? undefined : this.cacheGet(key);
+    if (hit !== undefined) return hit as TextSlice;
+    return this.coalesce(key, async () => {
+      const r = opts.range;
+      const res = await this.fetchRaw(url, {
+        accept: "text/plain, text/csv, */*;q=0.1",
+        range: r ? `bytes=${r.offset}-${r.offset + r.length - 1}` : undefined,
+        largeFile: opts.largeFile,
+        maxBytes: opts.maxBytes ?? (r ? Math.max(r.length * 4, 2 * 1024 * 1024) : undefined),
+        timeoutMs: opts.timeoutMs,
+      });
+      let text = res.text;
+      let total: number | undefined;
+      const m = /\/(\d+)\s*$/.exec(res.headers.get("content-range") ?? "");
+      if (m) total = Number(m[1]);
+      if (r && res.status === 200) {
+        const buf = Buffer.from(text, "utf8");
+        total = buf.byteLength;
+        text = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(r.offset, r.offset + r.length));
+      }
+      const out: TextSlice = { text, total, partial: res.status === 206 };
+      if (!opts.largeFile) this.cacheSet(key, out);
       return out;
     });
   }

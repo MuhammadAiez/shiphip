@@ -215,6 +215,10 @@ test("MCP: tools are listed and marked read-only", async () => {
     "ia_wayback_check",
     "ia_wayback_diff",
     "ia_wayback_snapshots",
+    "library_check_rights",
+    "library_read_text",
+    "library_search",
+    "library_sources",
   ]);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false));
 });
@@ -430,7 +434,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 17);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -455,7 +459,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 13);
+    assert.equal(tools.length, 17);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -678,4 +682,113 @@ test("MCP: ia_scholar_search finds passages inside papers, by metadata, and by D
   assert.equal(none.isError, true);
   const badDoi = (await client.callTool({ name: "ia_scholar_search", arguments: { doi: "not-a-doi" } })) as any;
   assert.equal(badDoi.isError, true);
+});
+
+// ---------- v1.3: free libraries ----------
+import { mergeResults, parseCsv, titleKey } from "../library/index.js";
+import { TERMS } from "../library/terms.js";
+
+test("CSV parser handles quotes, doubled quotes and newlines inside fields", () => {
+  const rows = parseCsv('a,"b ""c""","d\ne"\r\n1,2,3\n');
+  assert.deepEqual(rows, [["a", 'b "c"', "d\ne"], ["1", "2", "3"]]);
+});
+
+test("title keys ignore subtitles, edition years and leading articles", () => {
+  assert.equal(titleKey("Pride and Prejudice (1817)"), titleKey("Pride and prejudice,"));
+  assert.equal(titleKey("The Time Machine: An Invention"), "time machine");
+});
+
+test("every library has terms, a rate limit and an attribution", () => {
+  for (const t of Object.values(TERMS)) {
+    assert.ok(t.terms_url.startsWith("https://") && t.rate_per_sec > 0 && t.rate_per_sec <= 1 && t.attribution && t.api_key === "none", t.id);
+  }
+  assert.ok(TERMS.loc.rate_per_sec * 60 < 20, "stays under the Library of Congress limit of 20 requests a minute");
+});
+
+test("MCP: library_search merges one book across libraries, with licenses and read routes", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const r = (await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice" } })) as any;
+  const b = parse(r);
+  assert.equal(b._provenance.trust, "untrusted-public-data");
+  const pp = b.data.find((x: any) => titleKey(x.title) === "pride and prejudice");
+  assert.ok(pp, JSON.stringify(b.data.map((x: any) => x.title)));
+  assert.deepEqual([...pp.found_in].sort(), ["gutenberg", "loc", "openlibrary", "wikisource"]);
+  assert.equal(pp.best_license.status, "public_domain");
+  assert.equal(pp.free_to_read, true);
+  const ol = pp.editions.find((e: any) => e.source === "openlibrary");
+  assert.deepEqual(ol.read.map((x: any) => x.args.identifier), ["prideprejudice00aust", "prideprejudice01aust"], "unsafe IA ids dropped");
+  assert.equal(ol.ids.gutenberg, "1342");
+  const ws = pp.editions.find((e: any) => e.source === "wikisource");
+  assert.equal(ws.read[0].args.id, "en:Pride and Prejudice (1817)");
+  assert.equal(ws.authors[0], "Jane Austen");
+  const g = pp.editions.find((e: any) => e.source === "gutenberg");
+  assert.equal(g.page_url, "https://www.gutenberg.org/ebooks/1342");
+  assert.equal(g.read, null, "Gutenberg books are never fetched by the server");
+  assert.ok(b.per_source.loc.total === 47545 && b.per_source.openlibrary.total === 2388);
+  assert.ok(b.credit.length === 5);
+  // Gutenberg: only the catalog file, and only once
+  const pgCalls = fake.calls.filter((u) => u.startsWith("https://www.gutenberg.org/"));
+  assert.deepEqual(pgCalls, ["https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv"]);
+  await client.callTool({ name: "library_search", arguments: { query: "frankenstein", sources: ["gutenberg"] } });
+  assert.equal(fake.calls.filter((u) => u.startsWith("https://www.gutenberg.org/")).length, 1, "catalog cached on disk and in memory");
+  // HathiTrust rights were checked for the non-free Open Library book
+  const inf = b.data.find((x: any) => x.title === "Infinite series");
+  assert.equal(inf.editions[0].rights_check.source, "hathitrust");
+  assert.ok(fake.calls.some((u) => u.startsWith("https://catalog.hathitrust.org/api/volumes/brief/oclc/424023.json")));
+});
+
+test("MCP: library_search can keep only free books and limit sources", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const b = parse(await client.callTool({ name: "library_search", arguments: { query: "pride", sources: ["openlibrary", "wikisource"], free_to_read_only: true } }));
+  assert.ok(b.data.every((x: any) => x.free_to_read));
+  assert.ok(!b.data.some((x: any) => x.title === "Infinite series"));
+  assert.ok(!fake.calls.some((u) => /^https:\/\/(www\.loc\.gov|www\.gutenberg\.org)\//.test(u)));
+  const frank = parse(await client.callTool({ name: "library_search", arguments: { query: "gothic frankenstein", sources: ["gutenberg"] } }));
+  assert.equal(frank.data[0].title, "Frankenstein; Or, The Modern Prometheus");
+  assert.equal(frank.data[0].authors[0], "Shelley, Mary Wollstonecraft");
+});
+
+test("MCP: a failing library doesn't sink the search", async () => {
+  const base = makeFakeFetch();
+  const flaky = async (url: string, init: RequestInit) => (url.includes("www.loc.gov") ? new Response("busy", { status: 404 }) : base.fetchImpl(url, init));
+  const client = await connect(testConfig(), flaky);
+  const b = parse(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["loc", "openlibrary"] } }));
+  assert.match(b.per_source.loc.error, /Not found on www\.loc\.gov/);
+  assert.ok(b.data.length > 0);
+});
+
+test("MCP: library_check_rights reports every volume and the most open one", async () => {
+  const client = await connect(testConfig());
+  const b = parse(await client.callTool({ name: "library_check_rights", arguments: { id_type: "oclc", id: "123" } }));
+  assert.equal(b.data.found, true);
+  assert.equal(b.data.free_to_read, true);
+  assert.equal(b.data.best.license.status, "public_domain");
+  assert.equal(b.data.best.page_url, "https://babel.hathitrust.org/cgi/pt?id=uc1.b4405602");
+  assert.equal(b.data.volumes.find((v: any) => v.htid === "x.1").page_url, "", "links off HathiTrust are dropped");
+  const none = parse(await client.callTool({ name: "library_check_rights", arguments: { id_type: "isbn", id: "0000000000" } }));
+  assert.equal(none.data.found, false);
+  const bad = (await client.callTool({ name: "library_check_rights", arguments: { id_type: "oclc", id: "../../x" } })) as any;
+  assert.equal(bad.isError, true);
+});
+
+test("MCP: library_read_text reads Wikisource with chapters and Library of Congress text by range", async () => {
+  const client = await connect(testConfig());
+  const w = parse(await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "en:Pride and Prejudice (1817)" } }));
+  assert.match(w.data.text, /^It is a truth universally acknowledged, that a single man\n\nin possession/);
+  assert.equal(w.data.parts[0].id, "en:Pride and Prejudice (1817)/Chapter 1");
+  assert.match(w.credit[0].attribution, /CC BY-SA/);
+  const missing = (await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "en:Nope" } })) as any;
+  assert.equal(missing.isError, true);
+  const badLang = (await client.callTool({ name: "library_read_text", arguments: { source: "wikisource", id: "evil.example.com/x:Page" } })) as any;
+  assert.equal(badLang.isError, true);
+
+  const l1 = parse(await client.callTool({ name: "library_read_text", arguments: { source: "loc", id: "18001222", max_chars: 1000 } }));
+  assert.equal(l1.data.bytes_returned, 1000);
+  assert.equal(l1.data.next_offset, 1000);
+  assert.match(l1.data.text, /^PRIDE AND PREJUDICE/);
+  const bad = (await client.callTool({ name: "library_read_text", arguments: { source: "loc", id: "badfile" } })) as any;
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /no public text file/);
 });

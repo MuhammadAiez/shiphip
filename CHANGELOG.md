@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 (2026-12-23)
+
+### Added
+- Free libraries: `library_search` searches Project Gutenberg, Open Library, Wikisource and the Library of Congress at once, checks HathiTrust rights, groups results by book and labels each with its license.
+- `library_read_text` (Wikisource texts with chapter lists, Library of Congress digitized books by byte range), `library_check_rights` (HathiTrust rights by OCLC, ISBN, LCCN or HathiTrust ID) and `library_sources` (each library's terms, rate limit, license and credit line).
+- Each library's published rules are enforced in code: own host allowlist, own rate limit (Library of Congress at 15 requests a minute, under its limit of 20), Project Gutenberg used only through its weekly catalog file.
+- Live smoke test covers the library tools.
+
+### Changed
+- HTTP errors name the host that failed.
+
 ## 1.2.0 (2026-12-22)
 
 ### Added
