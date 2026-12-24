@@ -2,9 +2,21 @@
 
 **The Internet Archive and a dozen free libraries, made safe and useful for AI agents.**
 
-shiphip is a read-only [MCP](https://modelcontextprotocol.io) server for [archive.org](https://archive.org) and the Wayback Machine. Every day it scans the roughly 50,000 items that go public on the Internet Archive, throws out spam, test uploads and prompt-injection bait, and ranks what's left by how useful it is to an agent: datasets, machine-readable text, open licenses, real metadata. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers, find what was said on TV news, and see exactly what changed on any web page.
+shiphip is a read-only [MCP](https://modelcontextprotocol.io) server that gives AI agents the Internet Archive, the Wayback Machine and a dozen free libraries, with every source's rules built in and every result labeled with its license.
 
-**One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource, the Library of Congress, Standard Ebooks, LibriVox audiobooks, OpenStax and Open Textbook Library textbooks, and the Directory of Open Access Books at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license: public domain, open license, free to read, borrow only, or catalog only. Add free keys and it searches Google Books, the Digital Public Library of America and Europeana too. Each library's terms are built in: what shiphip may use, how fast it may ask, and how to credit it.
+**Five tools that do a whole job in one call:**
+
+| Tool | Ask it | What comes back (real output from the live check, Dec 24, 2026) |
+|---|---|---|
+| `quote_check` | *"Where does 'a truth universally acknowledged' first appear?"* | The earliest printing in archive.org's full text, oldest first: Thomas Collier's *The body of divinity*, 1674, scan page and passage, 139 years before *Pride and Prejudice*. Plus Wikisource and Google Books matches, each with a citation |
+| `research_pack` | *"Give me sources on malaria."* | Free books, research papers, TV news clips with what was said, and archived copies of the web pages you name, each with an APA citation |
+| `site_history` | *"How has example.com changed?"* | 24 years of captures (2002 to 2026) and the 7 years it changed. Where the Wayback Machine lets it read the pages (it refuses GitHub's servers), the title and headline across the years too |
+| `rescue_links` | *"Which links in this README are broken?"* | Each link as ok, dead or unsure, with an archived Wayback copy for the broken ones. Private and internal addresses are refused |
+| `find_book` | *"Find me a free Frankenstein."* | 25 copies across Wikisource, Open Library, Project Gutenberg, LibriVox and the Library of Congress, 21 of them free, and the best one: Wikisource, which the agent can read right away |
+
+Underneath, shiphip scans the roughly 50,000 items that go public on archive.org every day, throws out spam, test uploads and prompt-injection bait, and ranks the rest for agents. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers and TV news captions, compare two versions of a web page, and cite anything they find.
+
+**One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource, the Library of Congress, Standard Ebooks, LibriVox audiobooks, OpenStax and Open Textbook Library textbooks, and the Directory of Open Access Books at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license. Add free keys and it searches Google Books, the Digital Public Library of America and Europeana too.
 
 No API key needed. No account. Nothing is ever written to archive.org or any library.
 
@@ -20,6 +32,9 @@ claude mcp add shiphip -- npx -y shiphip
 ```
 
 Then ask:
+- *"Where does the quote 'the medium is the message' first appear in print?"*
+- *"Make me a research pack on the 1918 flu, with citations."*
+- *"Check the links in this README and find archived copies of the dead ones."*
 - *"What useful new datasets landed on the Internet Archive today?"*
 - *"Find papers on climate change and malaria and quote the key passages."*
 - *"What did TV news say about this week's winter storms? Link the clips."*
@@ -37,7 +52,7 @@ Then ask:
 | Page history | `ia_wayback_diff` shows the lines added and removed between two snapshots | Download and compare two pages yourself |
 | Untrusted text | Cleaned, length-capped, injection-flagged, wrapped in a provenance envelope | Goes straight into the model |
 | Being a good citizen | 1 request/s, Retry-After, backoff, cache, shared in-flight requests, circuit breaker, descriptive User-Agent | Easy to get rate-limited or blocked |
-| Your network | Host allowlist; private and internal URLs refused; never fetches the URLs it looks up | Up to you |
+| Your network | Host allowlists; private and internal URLs refused; the Wayback tools never fetch the live site, and the link checker refuses private addresses even after DNS | Up to you |
 | Free books from many libraries | One search over up to 12 libraries, merged by book, with a license on every result and each library's terms enforced | A different API, key and rulebook per library |
 | Accountability | Hash-chained audit log of every tool call (arguments stored only as a hash) | None |
 
@@ -45,14 +60,18 @@ Then ask:
 
 | Tool | What it does | Network |
 |---|---|---|
-| `ia_daily_digest` | Today's vetted new items. Filters: score, media type, tag, deep-checked only | none (local file) |
+| `quote_check` | Earliest printing of a quote in archive.org's full text (oldest first), Wikisource and Google Books (key), with passages, scan pages and citations. Says plainly it is the earliest match found, not proof of origin | archive.org, wikisource.org |
+| `research_pack` | Books, papers, TV clips and archived web pages on a topic, all cited | the libraries, archive.org |
+| `site_history` | A website year by year: first capture of each year, which years changed, titles and headlines for a few years | web.archive.org |
+| `rescue_links` | Link state and archived copies for broken links, from pasted text or one page | the linked sites (fenced, see Security), archive.org |
+| `find_book` | Every copy of a book by title or ISBN, with license and how to read it, and the best one | the libraries |
+| `ia_daily_digest` | Today's vetted new items, plus the saved dates and the last run. Filters: score, media type, tag, deep-checked only | none (local file) |
 | `ia_recent_items` | Live new items from the last 1 to 72 hours, sampled across the window, scored and filtered | archive.org |
 | `ia_search` | Search with archive.org query syntax plus media type, collection and date filters | archive.org |
-| `ia_get_item` | Cleaned metadata and file list with direct download links | archive.org |
+| `ia_get_item` | Cleaned metadata and file list with direct download links, and a check that it's real, public and not spam (score, reasons, warnings) | archive.org |
 | `ia_read_text` | Read a slice of an item's text (OCR, subtitles, CSV, README), paging with `next_offset` | archive.org |
 | `ia_scholar_search` | Search the research papers archive.org holds (PubMed Central, arXiv, DOI-mirrored journals): passages from inside papers, metadata search, or one paper by DOI. `scope=all_texts` searches every digitized book too | archive.org |
 | `ia_tv_search` | Search TV news closed captions (2009 to today): matching caption text, channel, date and a link to the exact moment. Filter by channel and dates | archive.org |
-| `ia_validate_item` | Is this item real, public, downloadable, not spam? Score, reasons, warnings | archive.org |
 | `ia_wayback_check` | Closest Wayback snapshot of a URL | archive.org |
 | `ia_wayback_snapshots` | Captures of a URL from the CDX index, duplicates collapsed | web.archive.org |
 | `ia_wayback_diff` | What changed on a page: lines added and removed between two snapshots (default: the two newest different ones), with a similarity score | web.archive.org |
@@ -61,7 +80,6 @@ Then ask:
 | `library_check_rights` | Is this book free to read? HathiTrust rights for every digitized volume, by OCLC, ISBN, LCCN or HathiTrust ID | hathitrust.org |
 | `cite` | APA, MLA and BibTeX for an archive.org item or any `library_search` edition, with its license and the library's credit line | archive.org (items only) |
 | `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license, how to credit it and whether its key is set; plus the libraries left out and why | none |
-| `ia_list_digests` | Saved digests and the last daily run | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
 Every tool is marked read-only, declares an output schema and returns structured content as well as text.
@@ -237,6 +255,7 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Server used to reach other hosts (SSRF) | Requests go only to `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts. Redirects that leave those hosts are refused, except archive.org's own download nodes (`ia*.us.archive.org`), and only for file downloads. Plain HTTP, credentials and custom ports are refused |
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
 | Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call. `library_read_text` reads only Wikisource pages and Library of Congress text files on `tile.loc.gov/storage-services/public/` |
+| Checking links | `rescue_links` is the only tool that contacts other sites: http and https on ports 80 and 443, private and internal addresses refused before and after DNS, the connection pinned to the checked address, every redirect re-checked, `HEAD` only, 8-second timeout, at most 40 links |
 | Other hosts | Each library client may reach only its own hosts: `www.gutenberg.org` (catalog file only), `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov`, `tile.loc.gov`, `standardebooks.org`, `librivox.org`, `openstax.org`, `open.umn.edu`, `directory.doabooks.org`, `www.googleapis.com`, `api.dp.la` and `api.europeana.eu`. Links to other sites in library data are dropped, and an API key header is dropped if a redirect leaves the library's host |
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
@@ -292,13 +311,15 @@ All optional, as environment variables (in the `env` block of your client config
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 18 tools, 3 prompts, resources
+src/server.ts      MCP server: 21 tools, 3 prompts, resources
 src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts), the second group of libraries (more.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
 src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)
 src/diff.ts        page-to-text and Myers line diff for ia_wayback_diff
 src/cite.ts        APA, MLA and BibTeX citations for the cite tool
+src/power.ts       the five headline tools: quote_check, research_pack, site_history, rescue_links, find_book
+src/linkcheck.ts   fenced link checker for rescue_links (address checks, pinned DNS, redirects, limits)
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning
 src/sanitize.ts    untrusted-text cleaning, injection flags, PII rules

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0 (2026-12-24)
+
+### Added
+Five tools that each do a whole job in one call, listed first so agents find them:
+- `quote_check`: paste a quote and see the earliest book, paper or periodical it appears in, with the passage, the scan page and a citation. Searches the full text of every digitized text on archive.org (oldest first), Wikisource, and Google Books with a key. Catalog years before 1500 are flagged as doubtful and skipped, and the result says plainly that it is the earliest match found, not proof of who said it first.
+- `research_pack`: free books, research papers, TV news clips and archived web pages on a topic, each with an APA citation.
+- `site_history`: how a website changed year by year: the first Wayback capture of every year, which years changed, and the title and headline for a few years across its life. Only archived copies are read.
+- `rescue_links`: paste a README or article, or give a page address, and get each link's state (ok, dead, unsure) and an archived copy for the broken ones.
+- `find_book`: every free copy of a book across the libraries by title or ISBN, with its license and how to read it, and the best one to read.
+
+### Changed
+- `ia_validate_item` is now part of `ia_get_item` (its `assessment`; set `max_files` to 0 for just the check), and `ia_list_digests` is part of `ia_daily_digest` (`available_dates`, `last_run`). 21 tools.
+
+### Security
+- `rescue_links` is the first tool that contacts sites outside shiphip's libraries, so it has its own fenced link checker: http and https on ports 80 and 443 only, private and internal addresses refused before and after DNS, the connection pinned to the checked address, every redirect re-checked, `HEAD` requests only, 8-second timeouts and small limits. [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md) describes it and its limits.
+
 ## 1.5.0 (2026-12-24)
 
 ### Added

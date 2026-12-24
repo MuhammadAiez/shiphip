@@ -1,22 +1,30 @@
 # How shiphip stays safe
 
-shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to stay read-only, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.5.0 on 2026-12-24.
+shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to stay read-only, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.6.0 on 2026-12-24.
 
 To report a problem, see [SECURITY.md](../SECURITY.md).
 
 ## 1. It only reads
 
-- **Every outside request is a GET.** All network traffic goes through one function, `IAClient.fetchRaw` in `src/http.ts`, and it always sends `method: "GET"`. There is no code that posts, uploads, edits or deletes anything on archive.org or any library. Save Page Now, which would make the Wayback Machine capture a page, is not built in.
-- **Every tool says so.** All 18 tools are registered with `readOnlyHint: true` and `destructiveHint: false` (`src/server.ts`), and a test fails if one isn't (`src/test/all.test.ts`, "tools/list").
+- **Every outside request only reads.** All archive.org and library traffic goes through one function, `IAClient.fetchRaw` in `src/http.ts`, and it always sends `method: "GET"`. The link checker behind `rescue_links` (`src/linkcheck.ts`) sends `HEAD`, or a `GET` for a single byte when a site doesn't answer `HEAD`. There is no code that posts, uploads, edits or deletes anything anywhere. Save Page Now, which would make the Wayback Machine capture a page, is not built in.
+- **Every tool says so.** All 21 tools are registered with `readOnlyHint: true` and `destructiveHint: false` (`src/server.ts`), and a test fails if one isn't (`src/test/all.test.ts`, "tools/list").
 - **The only files it writes are its own.** Daily digests, a small state file, the audit log and the Project Gutenberg catalog copy, all inside its data folder (`src/store.ts`, `src/daily.ts`, `src/library/index.ts`). It never writes anywhere a tool argument points to.
 
-## 2. It only talks to hosts it knows
+## 2. It only talks to hosts it knows, with one fenced exception
 
 - **One allowlist per source.** The archive.org client may reach only `archive.org` and `web.archive.org`. Each library has its own client with its own list: `www.gutenberg.org`, `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov`, `tile.loc.gov`, `standardebooks.org`, `librivox.org`, `openstax.org`, `open.umn.edu`, `directory.doabooks.org`, `www.googleapis.com`, `api.dp.la` and `api.europeana.eu` (`src/library/index.ts`). A request to any other host is refused before it is sent (`assertAllowed` in `src/http.ts`).
 - **HTTPS only, no tricks in the URL.** Plain HTTP, user names or passwords in the URL, and custom ports are refused (`assertAllowed`).
 - **Redirects are checked at every hop.** shiphip follows redirects itself (`redirect: "manual"`), checks each new address against the same allowlist, and stops after 5. archive.org's file-download servers (`ia*.us.archive.org`) are allowed only when a file is being read.
 - **Keys don't follow redirects.** Extra headers, such as an API key, are sent only to the first host of a request and dropped if a redirect leaves it (`fetchRaw`; tested in "http: extra headers such as API keys are dropped").
-- **The live web is never fetched.** `ia_wayback_check`, `ia_wayback_snapshots` and `ia_wayback_diff` send the page address to archive.org as a lookup key and read only archived copies on `web.archive.org`. Lookups for `localhost`, private IP ranges, `.local`, `.internal`, `.lan` and single-label hosts are refused (`lookupUrlSchema` in `src/validate.ts`), so the server can't be used to probe a private network.
+- **The Wayback tools never fetch the live web.** `site_history`, `ia_wayback_check`, `ia_wayback_snapshots` and `ia_wayback_diff` send the page address to archive.org as a lookup key and read only archived copies on `web.archive.org`. Lookups for `localhost`, private IP ranges, `.local`, `.internal`, `.lan` and single-label hosts are refused (`lookupUrlSchema` in `src/validate.ts`), so the server can't be used to probe a private network.
+- **The one exception is checking links.** `rescue_links` has to ask each link's own site whether the link still works. It is the only tool that contacts hosts outside the lists above, and it is fenced in (`src/linkcheck.ts`, tested in "links: …"):
+  - only `http` and `https`, only ports 80 and 443, and no user name or password in the URL;
+  - `localhost`, `.local`, `.internal`, `.lan`, `.home`, `.corp` and single-label names are refused, and so is any IP address in a private, loopback, link-local, carrier-grade NAT, multicast or reserved range, written directly or returned by DNS;
+  - if any address in a DNS answer is private, the link is refused, and the connection is then made to the address that was checked, with no second lookup, so a DNS answer that changes between the check and the connection (DNS rebinding) can't send it inside your network;
+  - every redirect hop goes through the same checks, at most 4 hops;
+  - `HEAD` first, and a one-byte `GET` only when `HEAD` isn't supported; response bodies are never read, except for the single `page_url` a user asks to scan, which must be text and is cut off at 1 MB;
+  - 8 seconds per request, at most 3 at once and at most 2 per host, and at most 40 links per call;
+  - a link that is refused is never sent to archive.org either, so private addresses don't leak to a third party.
 - **Reading is narrow.** `ia_read_text` reads only text files listed in the item's own metadata, by byte range, at most 50,000 bytes a call. `library_read_text` reads only Wikisource pages and Library of Congress text files under `tile.loc.gov/storage-services/public/`.
 
 ## 3. It follows each library's rules
@@ -68,4 +76,7 @@ These are the things shiphip does not protect against. They're stated here so no
 - **Limits are per process.** Each running copy of shiphip keeps its own rate limits and budget. Two copies on one machine may together send twice the requests.
 - **The HTTP transport has one shared token and no TLS of its own.** Anyone with the token can call every tool. To expose it beyond your machine, put it behind a proxy that adds HTTPS.
 - **Some libraries aren't checked live.** DOAB refuses GitHub's servers, so its search is tested only against recorded responses. Google Books, DPLA and Europeana are checked live only when their keys are set as repository secrets.
+- **Link checks reach third-party sites.** `rescue_links` makes each linked site see a request from your machine, with shiphip's User-Agent and your IP address. A request is only `HEAD` or a one-byte `GET`, but a badly built site that changes something on a plain visit would still see a visit.
+- **The address checks cover the ranges listed above.** They are written by hand. A network that routes other address ranges internally, such as a company that uses public addresses inside its own network, isn't protected by them.
+- **The quote checker and site history are only as good as the index.** `quote_check` shows the earliest match in the sources it searched, sorted by catalog year, and catalog years can be wrong. `site_history` lists only captures the Wayback Machine has; from cloud servers the Wayback Machine often refuses to serve the archived pages, so titles may be missing there.
 - **It depends on other code.** shiphip uses the MCP TypeScript SDK and zod. CI runs `npm audit` for high-severity issues, and Dependabot proposes updates, but a flaw in a dependency would still affect shiphip.

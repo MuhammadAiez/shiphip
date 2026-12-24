@@ -1,6 +1,6 @@
 {
   "name": "shiphip",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "mcpName": "io.github.MuhammadAiez/shiphip",
   "description": "Secure, read-only MCP server for the Internet Archive, the Wayback Machine and 12 free libraries (Gutenberg, Open Library, Wikisource, Library of Congress, LibriVox, OpenStax, DOAB and more): search, read, licenses and terms built in.",
   "type": "module",

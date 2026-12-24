@@ -47,7 +47,7 @@ export function parseName(raw: string): Name {
     .replace(/[.,;]\s*$/, "")
     .trim();
   if (!s) return { last: "", given: [], whole: true };
-  if (/^the\s/i.test(s) || /\b(university|press|library|society|institute|association|department|committee|museum|archive|college|council|office|agency|lab|laboratory|center|centre|foundation|project|team|group|times|news|inc|ltd|llc)\b/i.test(s)) {
+  if (/^the\s/i.test(s) || /\b(university|press|library|society|institute|association|department|committee|museum|archive|college|council|office|agency|lab|laboratory|center|centre|foundation|project|team|group|times|news|journal|research|review|international|national|global|network|organi[sz]ation|company|corporation|service|ministry|government|bureau|commission|board|trust|fund|inc|ltd|llc)\b/i.test(s) || s.split(/\s+/).length >= 5) {
     return { last: s, given: [], whole: true };
   }
   if (s.includes(",")) {

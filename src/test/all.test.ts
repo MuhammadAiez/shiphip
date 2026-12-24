@@ -965,6 +965,7 @@ test("cite: names, APA, MLA and BibTeX", () => {
   assert.deepEqual(parseName("Ludwig van Beethoven"), { last: "van Beethoven", given: ["Ludwig"], whole: false });
   assert.equal(parseName("The Japan Times").whole, true);
   assert.equal(parseName("Example Climate Lab").whole, true);
+  assert.equal(parseName("International Research Journal of Advanced Science Hub (IRJASH)").whole, true);
   assert.equal(bibEscape("50% of {x} & \\cmd"), "50\\% of \\{x\\} \\& \\textbackslash{}cmd");
   const c = formatCitation(
     { title: "Pride and Prejudice", authors: ["Austen, Jane, 1775-1817"], year: 1813, site: "Project Gutenberg", url: "https://www.gutenberg.org/ebooks/1342", kind: "book", license: "Public domain in the USA" },
