@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 18) throw new Error(`expected 18 tools, got ${tools.length}`);
+    if (tools.length !== 21) throw new Error(`expected 21 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -82,14 +82,10 @@ export async function smokeMain(): Promise<void> {
   });
 
   const id: string = recent?.data?.[0]?.item.identifier ?? "nasa";
-  await step(`ia_validate_item (${id})`, async () => {
-    const b = body(await client.callTool({ name: "ia_validate_item", arguments: { identifier: id } }));
-    console.log(`      valid=${b.data.valid} score=${b.data.score} files=${b.data.files_count}`);
-  });
-
   await step(`ia_get_item (${id})`, async () => {
     const b = body(await client.callTool({ name: "ia_get_item", arguments: { identifier: id, max_files: 5 } }));
     if (JSON.stringify(b).match(/[\w.+-]+@[\w-]+\.[\w.]+/)) throw new Error("an email address leaked into the output");
+    console.log(`      exists=${b.exists} valid=${b.assessment.valid} score=${b.assessment.score}`);
   });
 
   await step("ia_read_text (OCR text of a digitized book)", async () => {
@@ -146,6 +142,54 @@ export async function smokeMain(): Promise<void> {
     const top = b.data[0];
     console.log(`      top: ${top.title} — found in ${top.found_in.join(", ")}; ${top.best_license.label}`);
     if (!b.data.some((x: { found_in: string[] }) => x.found_in.length >= 2)) throw new Error("no book was matched across libraries");
+  });
+
+  // ---------- the five headline tools ----------
+  await step("quote_check (a truth universally acknowledged)", async () => {
+    const r = (await client.callTool({ name: "quote_check", arguments: { quote: "a truth universally acknowledged", limit: 5 } }, undefined, { timeout: 90_000 })) as any;
+    const b = body(r);
+    const fts = b.data.per_source["archive.org full text"];
+    if (fts?.error && /took too long|backend encountered/.test(fts.error)) console.log(`      archive.org full text: ${fts.error}`);
+    else if (fts?.error) throw new Error(fts.error);
+    const e = b.data.earliest_found;
+    if (!e) throw new Error("no match at all");
+    console.log(`      earliest: ${e.year}, ${e.title.slice(0, 70)} (${e.source})${e.passage ? `: ${e.passage.slice(0, 80)}` : ""}`);
+    if (!fts?.error && e.year >= 1813) throw new Error("expected a printing before Pride and Prejudice (1813)");
+  });
+
+  await step("research_pack (malaria, with one web page)", async () => {
+    const b = body(await client.callTool({ name: "research_pack", arguments: { topic: "malaria", urls: ["example.com"], per_section: 3 } }, undefined, { timeout: 90_000 }));
+    const s = b.data.sections;
+    console.log(`      books ${s.books.length}, papers ${s.papers.length}, TV clips ${s.tv_news.length}, web pages ${s.web_pages.length}; errors: ${JSON.stringify(Object.fromEntries(Object.entries(b.data.per_section).filter(([, v]: any) => v.error)))}`);
+    if (s.papers[0]) console.log(`      ${s.papers[0].citation.slice(0, 140)}`);
+    if (!s.books.length || !s.papers.length) throw new Error("expected books and papers");
+  });
+
+  await step("site_history (example.com)", async () => {
+    const b = body(await client.callTool({ name: "site_history", arguments: { url: "example.com", read_pages: 3 } }, undefined, { timeout: 90_000 }));
+    const d = b.data;
+    if (!d.archived || d.summary.years_archived < 10) throw new Error("expected many years of captures");
+    console.log(`      ${d.summary.years_archived} years (${d.summary.first_seen.slice(0, 4)} to ${d.summary.last_seen.slice(0, 4)}), ${d.summary.years_with_changes} with changes`);
+    console.log(`      ${d.read_note.slice(0, 160)}`);
+  });
+
+  await step("rescue_links (a working, a missing and a dead-domain link)", async () => {
+    const text = "Home: https://example.com/ Gone: https://github.com/MuhammadAiez/this-repo-does-not-exist-zz9 Dead: http://this-domain-should-not-exist-zz9.com/page Private: http://192.168.1.1/";
+    const b = body(await client.callTool({ name: "rescue_links", arguments: { text } }, undefined, { timeout: 90_000 }));
+    const d = b.data;
+    for (const l of d.links) console.log(`      ${l.status.padEnd(7)} ${l.url} ${l.archived_copy ? `-> ${l.archived_copy.snapshot_url}` : l.archive_note ?? ""}`);
+    const by = (u: string) => d.links.find((l: any) => l.url.includes(u));
+    if (by("example.com").status !== "ok") throw new Error("example.com should be ok");
+    if (by("zz9.com").status !== "dead") throw new Error("a missing domain should be dead");
+    if (by("192.168.1.1").status !== "refused") throw new Error("a private address must be refused");
+  });
+
+  await step("find_book (Frankenstein, Mary Shelley)", async () => {
+    const b = body(await client.callTool({ name: "find_book", arguments: { title: "Frankenstein", author: "Mary Shelley" } }, undefined, { timeout: 90_000 }));
+    const d = b.data;
+    console.log(`      ${d.copies_found} copies, ${d.free_copies} free, in ${[...new Set(d.copies.map((c: any) => c.library))].join(", ")}`);
+    console.log(`      best: ${d.best?.library}, ${d.best?.how}`);
+    if (d.copies_found < 3 || !d.best) throw new Error("expected several copies and a best one");
   });
 
   // Each of the newer libraries on its own, with a query it should answer.

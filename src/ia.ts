@@ -293,6 +293,60 @@ export class InternetArchive {
     };
   }
 
+  /**
+   * Exact-phrase search inside every digitized text archive.org holds (books, papers,
+   * periodicals), oldest first, for the quote checker. Same full-text service and limits as
+   * scholarSearch: one try, 55 s.
+   */
+  async quoteSearch(quote: string, opts: { yearTo?: number; limit: number }) {
+    const phrase = `"${quote.replace(/"/g, "")}"`;
+    const years = opts.yearTo ? ` AND year:[1000 TO ${opts.yearTo}]` : "";
+    const { total, hits } = await this.pageSearch("fts", `${phrase}${years}`, { hitsPerPage: Math.min(opts.limit * 2, 20), sort: QUOTE_SORT, timeoutMs: 55_000, retries: 0 }).catch(
+      (err: unknown) => {
+        if (err instanceof IAHttpError && /timed out/.test(err.message)) {
+          throw new IAHttpError("archive.org's full-text search took too long. It is often slow on a first query; try again in a minute.", undefined, true);
+        }
+        throw err;
+      },
+    );
+    const papers = hits.map(paperHit).filter((p): p is Paper => p !== null);
+    return { total, papers };
+  }
+
+  /** One capture per year (the first successful one), oldest first, from the Wayback CDX index. */
+  async siteYears(lookupUrl: string): Promise<{ year: number; timestamp: string; original: string; digest: string; length: string; snapshot_url: string }[]> {
+    const u = new URL(
+      IAClient.buildUrl("web.archive.org", "/cdx/search/cdx", { url: lookupUrl, output: "json", fl: "timestamp,original,statuscode,digest,length", collapse: "timestamp:4", limit: 200 }),
+    );
+    u.searchParams.append("filter", "statuscode:200");
+    const rows = await this.client.getJson<unknown>(u.toString(), { timeoutMs: 55_000, retries: 1 });
+    if (!Array.isArray(rows) || rows.length < 2) return [];
+    const [header, ...data] = rows as unknown[][];
+    const keys = (header ?? []).map((h) => String(h));
+    return data
+      .filter((r) => Array.isArray(r) && r.length === keys.length)
+      .map((r) => {
+        const o: Record<string, string> = {};
+        keys.forEach((k, i) => (o[k] = cleanText(r[i], 500)));
+        return o;
+      })
+      .filter((o) => /^\d{14}$/.test(o.timestamp ?? "") && /^https?:\/\//.test(o.original ?? ""))
+      .map((o) => ({
+        year: Number(o.timestamp!.slice(0, 4)),
+        timestamp: o.timestamp!,
+        original: o.original!,
+        digest: o.digest ?? "",
+        length: o.length ?? "",
+        snapshot_url: `https://web.archive.org/web/${o.timestamp}/${o.original}`,
+      }));
+  }
+
+  /** Read one archived copy (raw, no Wayback toolbar). Only web.archive.org is contacted. */
+  readSnapshot(timestamp: string, original: string) {
+    if (!/^\d{14}$/.test(timestamp)) throw new IAHttpError("Not a Wayback timestamp");
+    return this.client.getWaybackPage(`https://web.archive.org/web/${timestamp}id_/${original}`);
+  }
+
   /** Find the archive.org copy of a paper by DOI (items named paper-doi-...). */
   async paperByDoi(doi: string) {
     const id = doiToIdentifier(doi);
@@ -378,6 +432,8 @@ export interface Paper {
   original_source: string;
   file: string;
   matches: string[];
+  /** Scan page of the first match, when the full-text search gives one. */
+  page?: number;
   injection_flags: string[];
 }
 
@@ -436,9 +492,13 @@ function paperHit(h: PageHit): Paper | null {
     original_source: src,
     file: cleanText(f.file_basename, 200),
     matches,
+    page: typeof f.page_num === "number" && f.page_num > 0 ? f.page_num : undefined,
     injection_flags: looksLikeInjection(title, ...matches),
   };
 }
+
+/** Sort for the quote checker's full-text search (checked live on 2026-12-24). */
+const QUOTE_SORT: string | undefined = "year:asc";
 
 /** 10.1098/rstl.1751.0090 -> paper-doi-10_1098_rstl_1751_0090 (archive.org's naming, checked 2026-12-22). */
 export function doiToIdentifier(doi: string): string {

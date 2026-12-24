@@ -16,6 +16,8 @@ import { runDaily } from "../daily.js";
 import { Store } from "../store.js";
 import { identifierSchema, lookupUrlSchema, queryTextSchema } from "../validate.js";
 import { SCRAPE_ITEMS, makeFakeFetch, metadataFor } from "./fixtures.js";
+import { SafeLinkFetcher, extractLinks, isPrivateAddress, urlProblem, type LinkCheck, type LinkFetcher } from "../linkcheck.js";
+import { normalizeIsbn, normalizeQuote } from "../power.js";
 
 function testConfig(overrides: Partial<Config> = {}): Config {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ia-mcp-test-"));
@@ -183,8 +185,8 @@ test("output budget trims large results", () => {
 });
 
 // ---------- MCP end to end ----------
-async function connect(cfg: Config, fetchImpl = makeFakeFetch().fetchImpl) {
-  const { server } = createServer(cfg, { fetchImpl });
+async function connect(cfg: Config, fetchImpl = makeFakeFetch().fetchImpl, links?: LinkFetcher) {
+  const { server } = createServer(cfg, { fetchImpl, links });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await server.connect(st);
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -203,16 +205,15 @@ test("MCP: tools are listed and marked read-only", async () => {
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
     "cite",
+    "find_book",
     "ia_daily_digest",
     "ia_get_item",
-    "ia_list_digests",
     "ia_read_text",
     "ia_recent_items",
     "ia_scholar_search",
     "ia_search",
     "ia_server_status",
     "ia_tv_search",
-    "ia_validate_item",
     "ia_wayback_check",
     "ia_wayback_diff",
     "ia_wayback_snapshots",
@@ -220,6 +221,10 @@ test("MCP: tools are listed and marked read-only", async () => {
     "library_read_text",
     "library_search",
     "library_sources",
+    "quote_check",
+    "rescue_links",
+    "research_pack",
+    "site_history",
   ]);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false));
 });
@@ -250,9 +255,9 @@ test("MCP: recent items, search, item, validate, wayback", async () => {
   assert.equal(item.data.identifier, "japan-times-1925-10-25-3");
   assert.doesNotMatch(JSON.stringify(item), /someone@example\.com/);
 
-  const v = parse(await client.callTool({ name: "ia_validate_item", arguments: { identifier: "no-such-item-123" } }));
-  assert.equal(v.data.exists, false);
-  assert.equal(v.data.valid, false);
+  const v = parse(await client.callTool({ name: "ia_get_item", arguments: { identifier: "no-such-item-123", max_files: 0 } }));
+  assert.equal(v.exists, false);
+  assert.equal(v.assessment.valid, false);
 
   const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
   assert.equal(w.data.archived, true);
@@ -283,11 +288,11 @@ test("MCP: daily digest tool reads the saved digest; status shows a clean audit 
   const client = await connect(cfg, fake.fetchImpl);
   const dg = parse(await client.callTool({ name: "ia_daily_digest", arguments: { tag: "dataset" } }));
   assert.equal(dg.data[0].item.identifier, "global-temp-dataset-2026");
-  const list = parse(await client.callTool({ name: "ia_list_digests", arguments: {} }));
-  assert.equal(list.dates.length, 1);
+  assert.equal(dg.available_dates.length, 1, "the digest lists the saved dates");
+  assert.ok(dg.last_run);
   const status = parse(await client.callTool({ name: "ia_server_status", arguments: {} }));
   assert.equal(status.audit_log.ok, true);
-  assert.ok(status.audit_log.lines >= 2);
+  assert.ok(status.audit_log.lines >= 1);
   const res = await client.readResource({ uri: "ia://digest/latest" });
   assert.match(String((res.contents[0] as any).text), /global-temp-dataset-2026/);
 });
@@ -298,7 +303,7 @@ test("MCP: per-minute call budget stops a runaway agent", async () => {
     const client = await connect(testConfig());
     let blocked = 0;
     for (let i = 0; i < 7; i++) {
-      const r = (await client.callTool({ name: "ia_list_digests", arguments: {} })) as any;
+      const r = (await client.callTool({ name: "library_sources", arguments: {} })) as any;
       if (r.isError) blocked++;
     }
     assert.equal(blocked, 2);
@@ -435,7 +440,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 18);
+  assert.equal(tools.length, 21);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -460,7 +465,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 18);
+    assert.equal(tools.length, 21);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -1005,4 +1010,148 @@ test("MCP: cite an archive.org item and a library_search record", async () => {
   assert.equal(both.isError, true);
   const missing = (await client.callTool({ name: "cite", arguments: { identifier: "no-such-item-zzz" } })) as any;
   assert.equal(missing.isError, true);
+});
+
+test("links: private addresses and URLs are refused before any connection", () => {
+  for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) assert.equal(isPrivateAddress(ip), false, ip);
+  assert.equal(urlProblem("https://example.com/a"), null);
+  assert.match(urlProblem("ftp://example.com/")!, /only http and https/);
+  assert.match(urlProblem("http://user:pw@example.com/")!, /user name or password/);
+  assert.match(urlProblem("http://example.com:8080/")!, /ports 80 and 443/);
+  assert.match(urlProblem("http://localhost/")!, /private or internal/);
+  assert.match(urlProblem("http://printer.lan/")!, /private or internal/);
+  assert.match(urlProblem("http://intranet/")!, /private or internal/);
+  assert.match(urlProblem("http://[::1]/")!, /private or internal/);
+  assert.match(urlProblem("http://169.254.169.254/latest/meta-data/")!, /private or internal/);
+});
+
+test("links: a host name that resolves to a private address is refused, a missing one is dead", async () => {
+  const toPrivate = new SafeLinkFetcher("shiphip/test", async () => ["10.0.0.5"]);
+  const r = await toPrivate.check("https://looks-public.example.com/x");
+  assert.equal(r.status, "refused");
+  assert.match(r.reason, /private or internal address/);
+  await assert.rejects(toPrivate.page("https://looks-public.example.com/"), /private or internal/);
+  const mixed = new SafeLinkFetcher("shiphip/test", async () => ["93.184.216.34", "127.0.0.1"]);
+  assert.equal((await mixed.check("https://rebind.example.com/")).status, "refused", "any private address in the answer refuses the host");
+  const missing = new SafeLinkFetcher("shiphip/test", async () => {
+    throw Object.assign(new Error("nope"), { code: "ENOTFOUND" });
+  });
+  assert.equal((await missing.check("https://gone.example.com/")).status, "dead");
+});
+
+test("links: extracted from Markdown, HTML and plain text", () => {
+  const md = `See [docs](https://example.com/docs). Old: http://old.example.org/page, and <a href="https://a.example.net/x?y=1&amp;z=2#frag">a</a>.
+Wiki: https://en.wikipedia.org/wiki/Foo_(bar) and mailto:x@y.z`;
+  assert.deepEqual(extractLinks(md).sort(), ["http://old.example.org/page", "https://a.example.net/x?y=1&z=2", "https://en.wikipedia.org/wiki/Foo_(bar)", "https://example.com/docs"]);
+  assert.deepEqual(extractLinks('<a href="/about">x</a>', "https://site.example/"), ["https://site.example/about"]);
+});
+
+test("quote and ISBN input", () => {
+  assert.equal(normalizeQuote("  “It is a truth   universally acknowledged”  "), "It is a truth universally acknowledged");
+  assert.equal(normalizeIsbn("978-0-14-143951-8"), "9780141439518");
+  assert.equal(normalizeIsbn("0-14-143951-x"), "014143951X");
+  assert.equal(normalizeIsbn("12345"), null);
+});
+
+test("MCP: quote_check finds the earliest printing and skips doubtful dates", async () => {
+  const client = await connect(testConfig());
+  const b = parse(await client.callTool({ name: "quote_check", arguments: { quote: "“a truth universally acknowledged”" } }));
+  assert.equal(b._provenance.trust, "untrusted-public-data");
+  const d = b.data;
+  assert.equal(d.earliest_found.year, 1674, "the 1475 'Contemporary Review' is a cataloging error and is skipped");
+  assert.equal(d.earliest_found.page, 88);
+  assert.match(d.earliest_found.passage, /«a truth univerſally acknowledged»/);
+  assert.match(d.earliest_found.citation, /^Collier, T\. \(1674\)\. The body of divinity/);
+  assert.equal(d.matches[0].date_doubtful, true);
+  assert.ok(d.matches.some((m: any) => m.source === "Wikisource"));
+  assert.match(d.per_source["Google Books"].skipped, /SHIPHIP_GOOGLE_BOOKS_KEY/);
+  assert.ok(d.caveats.some((c: string) => /not proof of who said it first/.test(c)));
+  const short = (await client.callTool({ name: "quote_check", arguments: { quote: "to be or" } })) as any;
+  assert.equal(short.isError, true);
+});
+
+test("MCP: research_pack returns cited books, papers, TV clips and web pages", async () => {
+  const client = await connect(testConfig());
+  const b = parse(await client.callTool({ name: "research_pack", arguments: { topic: "pride and prejudice", urls: ["example.com"], per_section: 3 } }));
+  const s = b.data.sections;
+  assert.ok(s.books.length > 0 && s.books.every((x: any) => x.citation && x.url));
+  assert.ok(s.papers.length > 0 && s.papers[0].citation.includes("Internet Archive"));
+  assert.ok(s.tv_news.length > 0 && s.tv_news[0].clip_url.startsWith("https://archive.org/"));
+  assert.equal(s.web_pages[0].first_capture.year, 2023);
+  assert.equal(s.web_pages[0].latest_capture.year, 2025);
+  assert.equal(s.web_pages[0].years_archived, 3);
+  const bad = (await client.callTool({ name: "research_pack", arguments: { topic: "x", urls: ["http://localhost:8080/"] } })) as any;
+  assert.equal(bad.isError, true, "private addresses are refused");
+});
+
+test("MCP: site_history lists a capture per year and reads a few", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const b = parse(await client.callTool({ name: "site_history", arguments: { url: "example.com", read_pages: 2 } }));
+  const d = b.data;
+  assert.equal(d.summary.years_archived, 3);
+  assert.equal(d.summary.years_with_changes, 1);
+  assert.deepEqual(d.years.map((y: any) => y.changed_since_previous_year), [null, false, true]);
+  assert.equal(d.years[2].title, "Example Domain (new)");
+  assert.ok(d.years[0].title, "the first year was read too");
+  assert.equal(d.years[1].title, undefined, "only the requested number of years are opened");
+  assert.ok(!fake.calls.some((u) => u.startsWith("https://example.com")), "the live site is never contacted");
+  const blocked = await connect(testConfig(), makeFakeFetch({ waybackBlocked: true }).fetchImpl);
+  const bb = parse(await blocked.callTool({ name: "site_history", arguments: { url: "example.com" } }));
+  assert.equal(bb.data.years.length, 3);
+  assert.match(bb.data.read_note, /reading the pages stopped/);
+  const none = parse(await client.callTool({ name: "site_history", arguments: { url: "never-archived.example" } }));
+  assert.equal(none.data.archived, false);
+});
+
+test("MCP: rescue_links checks links and finds archived copies of broken ones", async () => {
+  const seen: string[] = [];
+  const links: LinkFetcher = {
+    async check(url: string): Promise<LinkCheck> {
+      seen.push(url);
+      if (url.includes("dead")) return { url, status: "dead", http_status: 404, reason: "page not found (404)" };
+      if (url.includes("shy")) return { url, status: "unsure", http_status: 403, reason: "the site refused an automated check (403)" };
+      return { url, status: "ok", http_status: 200, reason: "the page answers" };
+    },
+    async page(url: string) {
+      return { url, text: '<a href="https://dead.example.com/a">a</a> <a href="/ok">b</a>', contentType: "text/html" };
+    },
+  };
+  const client = await connect(testConfig(), makeFakeFetch().fetchImpl, links);
+  const text = "Docs: https://ok.example.com/ and https://dead.example.com/old and https://shy.example.org/x and http://192.168.0.1/admin";
+  const b = parse(await client.callTool({ name: "rescue_links", arguments: { text } }));
+  const d = b.data;
+  assert.equal(d.links_checked, 4);
+  assert.deepEqual(d.summary, { ok: 1, dead: 1, unsure: 1, refused: 1, rescued_with_archive: 2 });
+  const dead = d.links.find((l: any) => l.status === "dead");
+  assert.match(dead.archived_copy.snapshot_url, /^https:\/\/web\.archive\.org\/web\//);
+  const priv = d.links.find((l: any) => l.status === "refused");
+  assert.match(priv.archive_note, /never checked or sent to archive\.org/);
+  assert.ok(!seen.includes("http://192.168.0.1/admin"), "a private link is never checked");
+  const page = parse(await client.callTool({ name: "rescue_links", arguments: { page_url: "https://blog.example.com/post" } }));
+  assert.equal(page.data.scanned, "https://blog.example.com/post");
+  assert.equal(page.data.links_checked, 2);
+  const both = (await client.callTool({ name: "rescue_links", arguments: {} })) as any;
+  assert.equal(both.isError, true);
+  const privPage = (await client.callTool({ name: "rescue_links", arguments: { page_url: "http://localhost/" } })) as any;
+  assert.equal(privPage.isError, true);
+});
+
+test("MCP: find_book lists every free copy and picks the best one to read", async () => {
+  const client = await connect(testConfig());
+  const b = parse(await client.callTool({ name: "find_book", arguments: { title: "Pride and Prejudice", author: "Jane Austen" } }));
+  const d = b.data;
+  assert.ok(d.copies_found >= 4, JSON.stringify(d.copies.map((c: any) => c.source)));
+  const sources = new Set(d.copies.map((c: any) => c.source));
+  for (const s of ["gutenberg", "wikisource", "openlibrary", "librivox"]) assert.ok(sources.has(s), s);
+  assert.ok(d.best.read, "the best copy is one an agent can read here");
+  assert.match(d.best.citation, /Austen/);
+  assert.ok(d.copies.find((c: any) => c.source === "librivox").how.includes("listen"));
+  const byIsbn = parse(await client.callTool({ name: "find_book", arguments: { isbn: "978-0-14-143951-8" } }));
+  assert.equal(byIsbn.data.looked_for.title, "Pride and Prejudice");
+  const bad = (await client.callTool({ name: "find_book", arguments: { isbn: "123" } })) as any;
+  assert.equal(bad.isError, true);
 });

@@ -211,6 +211,15 @@ export const FTS_HITS = [
   },
 ];
 
+export const QUOTE_HITS = [
+  { fields: { identifier: "dli.calcutta.05747", title: "Contemporary Review, Vol-253", year: 1475, page_num: 12 }, highlight: { text: ["This is {{{a truth universally acknowledged}}} Equally"] } },
+  {
+    fields: { identifier: "bim_early-english-books_the-body-of-divinity_1674", title: "The body of divinity, ... 1674", creator: ["Collier, Thomas"], year: 1674, page_num: 88 },
+    highlight: { text: ["God is, is {{{a truth univerſally acknowledged}}}, and that"] },
+  },
+  { fields: { identifier: "truthuniversally0000unse", title: "A truth universally acknowledged : 33 great writers on why we read Jane Austen", year: 2009 }, highlight: { text: ["{{{A TRUTH UNIVERSALLY ACKNOWLEDGED}}}"] } },
+];
+
 /** Text served for an item's _djvu.txt file. */
 export function bookText(id: string): string {
   const lines = [`${id} OCR text`, ...Array.from({ length: 300 }, (_, i) => `Line ${i + 1}: news of the day, café prices, and the weather.`)];
@@ -564,6 +573,10 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
         });
       }
       const backend = u.searchParams.get("service_backend");
+      if (backend === "fts" && /truth universally/.test(q)) {
+        if (u.searchParams.get("sort") !== "year:asc") return json({ response: { header: { succeeded: false }, body: null, errors: [{ message: "quote search must sort oldest first" }] } });
+        return json({ response: { header: { succeeded: true }, body: { hits: { total: 8667, returned: 3, hits: QUOTE_HITS } } } });
+      }
       const hits = backend === "tvs" ? TV_HITS : backend === "fts" ? FTS_HITS : [];
       return json({ version: "1x7o", session_context: { client_ip: "1.2.3.4" }, response: { header: { succeeded: true }, body: { hits: { total: 366552, returned: hits.length, hits } } } });
     }
@@ -577,6 +590,15 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
           closest: { available: true, url: "http://web.archive.org/web/20251201000000/https://example.com/", timestamp: "20251201000000", status: "200" },
         },
       });
+    }
+    if (u.pathname === "/cdx/search/cdx" && u.searchParams.get("collapse") === "timestamp:4") {
+      if ((u.searchParams.get("url") ?? "").includes("never-archived")) return json([]);
+      return json([
+        ["timestamp", "original", "statuscode", "digest", "length"],
+        ["20230105000000", "https://example.com/", "200", "AAA", "1200"],
+        ["20240101000000", "https://example.com/", "200", "AAA", "1200"],
+        ["20251201000000", "https://example.com/", "200", "BBB", "1300"],
+      ]);
     }
     if (u.pathname === "/cdx/search/cdx") {
       return json([

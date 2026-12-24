@@ -330,6 +330,32 @@ export class Library {
     this.gutenberg = new GutenbergCatalog(this.clients.gutenberg, cfg.dataDir);
   }
 
+  hasKey(s: SourceId): boolean {
+    return !!keyFor(this.keys, s);
+  }
+
+  /** Every library that can be searched now (keyed ones only when their key is set). */
+  readySources(): SourceId[] {
+    return (Object.keys(this.clients) as SourceId[]).filter((s) => {
+      const info = TERMS[s].api_key;
+      return info === "none" || !info.required || this.hasKey(s);
+    });
+  }
+
+  /** Google Books exact-phrase search, for the quote checker. Needs the key. */
+  googleBooksQuote(quote: string, limit: number) {
+    return googleBooksSearch(this.clients.googlebooks, keyFor(this.keys, "googlebooks")!, `"${quote.replace(/"/g, "")}"`, limit);
+  }
+
+  /** Title and authors for an ISBN, from Open Library. */
+  async openLibraryByIsbn(isbn: string): Promise<{ title: string; authors: string[] } | null> {
+    const c = this.clients.openlibrary;
+    const res = await c.getJson<{ docs?: Record<string, unknown>[] }>(c.url("openlibrary.org", "/search.json", { isbn, fields: "key,title,author_name", limit: 1 }));
+    const d = res?.docs?.[0];
+    if (!d) return null;
+    return { title: cleanText(d.title, 300), authors: strList(d.author_name, 3) };
+  }
+
   async search(o: SearchOptions): Promise<{ books: Book[]; per_source: Record<string, { total?: number; returned?: number; error?: string; skipped?: string }> }> {
     const per: Record<string, { total?: number; returned?: number; error?: string; skipped?: string }> = {};
     const c = this.clients;
