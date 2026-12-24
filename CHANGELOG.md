@@ -11,6 +11,7 @@ Five tools that each do a whole job in one call, listed first so agents find the
 - `find_book`: every free copy of a book across the libraries by title or ISBN, with its license and how to read it, and the best one to read.
 
 ### Changed
+- In a combined library search (`library_search`, `research_pack`, `find_book`), a library that takes more than 35 seconds is left out and named in `per_source`, so the answer arrives inside a client's usual 60-second limit.
 - `ia_validate_item` is now part of `ia_get_item` (its `assessment`; set `max_files` to 0 for just the check), and `ia_list_digests` is part of `ia_daily_digest` (`available_dates`, `last_run`). 21 tools.
 
 ### Security

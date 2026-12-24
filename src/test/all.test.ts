@@ -1156,3 +1156,16 @@ test("MCP: find_book lists every free copy and picks the best one to read", asyn
   const bad = (await client.callTool({ name: "find_book", arguments: { isbn: "123" } })) as any;
   assert.equal(bad.isError, true);
 });
+
+import { Library } from "../library/index.js";
+
+test("library_search: a library that hangs is left out at its deadline, the rest come back", async () => {
+  const base = makeFakeFetch();
+  const hang = (url: string, init: RequestInit) => (url.includes("www.loc.gov") ? new Promise<Response>(() => undefined) : base.fetchImpl(url, init));
+  const lib = new Library(testConfig(), hang);
+  const t0 = Date.now();
+  const r = await lib.search({ query: "pride and prejudice", sources: ["loc", "openlibrary"], limit: 3, freeOnly: false, checkHathi: false, deadlineMs: 300 });
+  assert.ok(Date.now() - t0 < 3000);
+  assert.match(r.per_source.loc!.error!, /didn't answer within/);
+  assert.ok(r.books.length > 0);
+});

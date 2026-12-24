@@ -292,7 +292,12 @@ export function mergeResults(results: LibraryResult[]): Book[] {
   return books;
 }
 
+/** How long one library may take in a combined search before it is left out. */
+export const SEARCH_DEADLINE_MS = 35_000;
+
 export interface SearchOptions {
+  /** Per-library deadline in ms (default SEARCH_DEADLINE_MS). */
+  deadlineMs?: number;
   query: string;
   sources: SourceId[];
   language?: string;
@@ -392,7 +397,13 @@ export class Library {
       per[s] = { skipped: `needs a free API key in ${info.env}. ${info.how_to_get}` };
       return false;
     });
-    const settled = await Promise.allSettled(picked.map((s) => runners[s]()));
+    // A slow library must not hold up the others past an MCP client's usual 60 s limit: each one
+    // gets a deadline, and one that misses it is reported in per_source while the rest are returned.
+    const started = Date.now();
+    const deadline = o.deadlineMs ?? SEARCH_DEADLINE_MS;
+    const withDeadline = <T>(p: Promise<T>, name: string) =>
+      Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new IAHttpError(`${name} didn't answer within ${Math.round(deadline / 1000)} s, so its results were left out`)), deadline).unref?.())]);
+    const settled = await Promise.allSettled(picked.map((s) => withDeadline(runners[s](), TERMS[s].name)));
     let all: LibraryResult[] = [];
     settled.forEach((r, i) => {
       const s = picked[i]!;
@@ -409,6 +420,7 @@ export class Library {
       const candidates = all.filter((r) => r.source === "openlibrary" && r.ids.oclc?.length && !isFreeToRead(r.license)).slice(0, 3);
       let checked = 0;
       for (const r of candidates) {
+        if (Date.now() - started > deadline) break; // no time left for rights checks
         try {
           const h = await this.hathiRights("oclc", r.ids.oclc![0]!);
           if (h.best) {
