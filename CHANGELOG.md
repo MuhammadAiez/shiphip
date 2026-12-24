@@ -9,6 +9,7 @@
 
 ### Changed
 - The provenance note now says fields come from archive.org uploaders and library catalogers.
+- Full-text paper search tries once and stops at 55 seconds, so a slow first query gets a clear answer before a client's usual 60-second limit instead of a timeout.
 
 ## 1.4.0 (2026-12-23)
 

@@ -207,7 +207,11 @@ export class InternetArchive {
    * archive.org's newer search service ("page production"). Backends used here, checked
    * live on 2026-12-22: tvs (TV news closed captions) and fts (full text of texts).
    */
-  async pageSearch(backend: "tvs" | "fts", userQuery: string, opts: { hitsPerPage: number; page?: number; filterMap?: Record<string, Record<string, string>>; sort?: string; timeoutMs?: number }) {
+  async pageSearch(
+    backend: "tvs" | "fts",
+    userQuery: string,
+    opts: { hitsPerPage: number; page?: number; filterMap?: Record<string, Record<string, string>>; sort?: string; timeoutMs?: number; retries?: number },
+  ) {
     const url = IAClient.buildUrl("archive.org", "/services/search/beta/page_production/", {
       service_backend: backend,
       user_query: userQuery,
@@ -216,7 +220,7 @@ export class InternetArchive {
       filter_map: opts.filterMap ? JSON.stringify(opts.filterMap) : undefined,
       sort: opts.sort,
     });
-    const res = await this.client.getJson<PageProductionResponse>(url, { timeoutMs: opts.timeoutMs, retries: 1, allowErrorJson: true });
+    const res = await this.client.getJson<PageProductionResponse>(url, { timeoutMs: opts.timeoutMs, retries: opts.retries ?? 1, allowErrorJson: true });
     const errs = res?.response?.errors ?? [];
     if (errs.length || res?.response?.header?.succeeded === false) {
       const msg = errs.map((e) => cleanText(e?.message, 160)).filter(Boolean).join("; ") || "search failed";
@@ -251,7 +255,13 @@ export class InternetArchive {
     const scope = f.scope === "papers" ? " AND collection:journals" : "";
     if (f.fulltext) {
       // Full-text search can take tens of seconds on a cold query, so it gets a longer timeout.
-      const { total, hits } = await this.pageSearch("fts", `(${f.query})${scope}${years}`, { hitsPerPage: f.limit, timeoutMs: 60_000 });
+      // Full-text search can take about 50 s on a cold query: one try, cut off before a client's usual 60 s limit.
+      const { total, hits } = await this.pageSearch("fts", `(${f.query})${scope}${years}`, { hitsPerPage: f.limit, timeoutMs: 55_000, retries: 0 }).catch((err: unknown) => {
+        if (err instanceof IAHttpError && /timed out/.test(err.message)) {
+          throw new IAHttpError("archive.org's full-text search took too long. It is often slow on a first query; try again in a minute, or set fulltext to false to search titles and metadata.", undefined, true);
+        }
+        throw err;
+      });
       return { total, mode: "fulltext" as const, papers: hits.map(paperHit).filter((p): p is Paper => p !== null) };
     }
     // Metadata search uses the advanced search API, which ranks by relevance (the scrape API can't).

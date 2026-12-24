@@ -102,7 +102,7 @@ export async function smokeMain(): Promise<void> {
   });
 
   await step("ia_scholar_search (full text inside papers)", async () => {
-    const b = body(await client.callTool({ name: "ia_scholar_search", arguments: { query: '"climate change" AND malaria', year_from: 2005, year_to: 2024, limit: 3 } }));
+    const b = body(await client.callTool({ name: "ia_scholar_search", arguments: { query: '"climate change" AND malaria', year_from: 2005, year_to: 2024, limit: 3 } }, undefined, { timeout: 90_000 }));
     if (!b.data.length) throw new Error("no papers found");
     console.log(`      ${b.total_matches} matches; top: ${b.data[0].title} (${b.data[0].year}); passage: ${String(b.data[0].matches[0] ?? "").slice(0, 80)}`);
   });
