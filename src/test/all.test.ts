@@ -202,6 +202,7 @@ test("MCP: tools are listed and marked read-only", async () => {
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
+    "cite",
     "ia_daily_digest",
     "ia_get_item",
     "ia_list_digests",
@@ -434,7 +435,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 18);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -459,7 +460,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 17);
+    assert.equal(tools.length, 18);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -950,4 +951,58 @@ test("http: extra headers such as API keys are dropped when a redirect leaves th
     { host: "a.example.org", key: "secret" },
     { host: "b.example.org", key: undefined },
   ]);
+});
+
+import { bibEscape, formatCitation, parseName } from "../cite.js";
+
+test("cite: names, APA, MLA and BibTeX", () => {
+  assert.deepEqual(parseName("Austen, Jane, 1775-1817"), { last: "Austen", given: ["Jane"], whole: false });
+  assert.deepEqual(parseName("Ludwig van Beethoven"), { last: "van Beethoven", given: ["Ludwig"], whole: false });
+  assert.equal(parseName("The Japan Times").whole, true);
+  assert.equal(parseName("Example Climate Lab").whole, true);
+  assert.equal(bibEscape("50% of {x} & \\cmd"), "50\\% of \\{x\\} \\& \\textbackslash{}cmd");
+  const c = formatCitation(
+    { title: "Pride and Prejudice", authors: ["Austen, Jane, 1775-1817"], year: 1813, site: "Project Gutenberg", url: "https://www.gutenberg.org/ebooks/1342", kind: "book", license: "Public domain in the USA" },
+    new Date("2026-12-24T10:00:00Z"),
+  );
+  assert.equal(c.apa, "Austen, J. (1813). Pride and Prejudice. Project Gutenberg. https://www.gutenberg.org/ebooks/1342");
+  assert.equal(c.mla, "Austen, Jane. Pride and Prejudice. 1813. Project Gutenberg, www.gutenberg.org/ebooks/1342. Accessed 24 Dec. 2026.");
+  assert.match(c.bibtex, /^@book\{austen1813pride,\n  title = \{\{Pride and Prejudice\}\},\n  author = \{Austen, Jane\},\n  year = \{1813\},/);
+  assert.match(c.bibtex, /urldate = \{2026-12-24\}/);
+  assert.match(c.bibtex, /note = \{License: Public domain in the USA\}/);
+  const three = formatCitation({ title: "Biology 2e", authors: ["Mary Ann Clark", "Matthew Douglas", "Jung Choi"], year: 2018, site: "OpenStax", url: "https://openstax.org/details/books/biology-2e", kind: "textbook", license: "CC BY 4.0" }, new Date("2026-01-05T00:00:00Z"));
+  assert.equal(three.apa, "Clark, M. A., Douglas, M., & Choi, J. (2018). Biology 2e. OpenStax. https://openstax.org/details/books/biology-2e");
+  assert.match(three.mla, /^Clark, Mary Ann, et al\. Biology 2e\. 2018\. OpenStax, openstax\.org\/details\/books\/biology-2e\. Accessed 5 Jan\. 2026\.$/);
+  assert.match(three.bibtex, /author = \{Clark, Mary Ann and Douglas, Matthew and Choi, Jung\}/);
+  const anon = formatCitation({ title: "Some pamphlet", authors: [], year: null, site: "Internet Archive", url: "https://archive.org/details/x", kind: "item", license: "check" }, new Date());
+  assert.match(anon.apa, /^Some pamphlet\. \(n\.d\.\)\. Internet Archive\. https:\/\/archive\.org\/details\/x$/);
+  assert.match(anon.bibtex, /^@misc\{anonnd/);
+  assert.ok(anon.notes.some((n) => /No author/.test(n)));
+});
+
+test("MCP: cite an archive.org item and a library_search record", async () => {
+  const fake = makeFakeFetch();
+  const client = await connect(testConfig(), fake.fetchImpl);
+  const item = parse(await client.callTool({ name: "cite", arguments: { identifier: "global-temp-dataset-2026", accessed: "2026-12-24" } }));
+  assert.equal(item.data.apa, "Example Climate Lab. (2026). Global surface temperature anomalies 1880-2026. Internet Archive. https://archive.org/details/global-temp-dataset-2026");
+  assert.match(item.data.license, /^Creative Commons BY 4\.0 \(https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/\)$/);
+  assert.match(item.data.bibtex, /^@misc\{/);
+  assert.equal(item._provenance.trust, "untrusted-public-data");
+
+  const found = parse(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["librivox"] } }));
+  const record = found.data[0].editions[0];
+  const rec = parse(await client.callTool({ name: "cite", arguments: { record, accessed: "2026-12-24" } }));
+  assert.equal(rec.data.apa, "Austen, J. (1813). Pride and Prejudice [Audiobook]. LibriVox. https://librivox.org/pride-and-prejudice-by-jane-austen/");
+  assert.equal(rec.data.credit, "Audiobook from LibriVox (librivox.org), read by volunteers");
+  assert.equal(rec.data.license, "Public-domain audiobook (LibriVox)");
+  const calls = fake.calls.length;
+  await client.callTool({ name: "cite", arguments: { record } });
+  assert.equal(fake.calls.length, calls, "citing a record makes no request");
+
+  const evil = (await client.callTool({ name: "cite", arguments: { record: { ...record, page_url: "https://evil.example.com/x" } } })) as any;
+  assert.equal(evil.isError, true);
+  const both = (await client.callTool({ name: "cite", arguments: {} })) as any;
+  assert.equal(both.isError, true);
+  const missing = (await client.callTool({ name: "cite", arguments: { identifier: "no-such-item-zzz" } })) as any;
+  assert.equal(missing.isError, true);
 });

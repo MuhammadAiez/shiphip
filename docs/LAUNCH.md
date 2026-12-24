@@ -9,8 +9,8 @@ Everything here is prepared but **not done**. Each step makes something public, 
 3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
 4. **Publish to npm.**
    - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
-   - Create a GitHub release with tag `v1.4.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
-   - Check `npx -y shiphip --version` prints `1.4.0`.
+   - Create a GitHub release with tag `v1.5.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
+   - Check `npx -y shiphip --version` prints `1.5.0`.
 5. **List in the official MCP Registry** (needs step 4 first):
    ```bash
    mcp-publisher login github     # as MuhammadAiez
@@ -46,7 +46,7 @@ Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScr
 ### Reddit (r/mcp)
 **Title:** I built a read-only Internet Archive MCP server that vets each day's new uploads for agents
 
-**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 17 tools, and a question to the community: "What would you want an agent to do with the archive?"
+**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the 18 tools, and a question to the community: "What would you want an agent to do with the archive?"
 
 ### X / LinkedIn
 Your AI agent can now read the Internet Archive safely.

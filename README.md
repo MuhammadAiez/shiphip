@@ -25,6 +25,7 @@ Then ask:
 - *"What did TV news say about this week's winter storms? Link the clips."*
 - *"What changed on example.com between its last two Wayback snapshots?"*
 - *"Find a free copy of Frankenstein and read me the first chapter."*
+- *"Cite that edition in APA and BibTeX, with its license."*
 
 ## Why shiphip
 
@@ -58,6 +59,7 @@ Then ask:
 | `library_search` | One search across up to 12 free libraries (ebooks, audiobooks, textbooks, open access books, library collections), with HathiTrust rights checks. Grouped by book, a license on every result, `free_to_read_only` filter | the libraries |
 | `library_read_text` | Read a Wikisource text (with its chapter list) or a Library of Congress digitized book, paging with `next_offset` | wikisource.org, loc.gov |
 | `library_check_rights` | Is this book free to read? HathiTrust rights for every digitized volume, by OCLC, ISBN, LCCN or HathiTrust ID | hathitrust.org |
+| `cite` | APA, MLA and BibTeX for an archive.org item or any `library_search` edition, with its license and the library's credit line | archive.org (items only) |
 | `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license, how to credit it and whether its key is set; plus the libraries left out and why | none |
 | `ia_list_digests` | Saved digests and the last daily run | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
@@ -243,10 +245,10 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Bad input | Every argument is checked with zod: identifier pattern, media type enum, date formats, query length and term limits, no leading wildcards |
 | Huge or hostile responses | Timeout (20 s), response size cap (8 MB), JSON-only parsing for APIs, tool output budget (60,000 characters, trimmed safely) |
 | Tampering and accountability | Hash-chained audit log of every tool call. Arguments are stored only as a SHA-256 hash. `npx shiphip audit-verify` or `ia_server_status` checks the chain |
-| Secrets | None needed, none stored. Data files are written owner-only, atomically |
+| Secrets | None needed. Optional library keys are read only from the environment, never returned or logged; Google Books and Europeana keys go in headers. Data files are written owner-only (on Linux and macOS), atomically |
 | Errors | Agents get short, safe messages, never stack traces |
 
-See [SECURITY.md](SECURITY.md) to report a problem.
+The full write-up, with the code behind each claim and the limits, is in [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md). See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Settings
 
@@ -290,12 +292,13 @@ All optional, as environment variables (in the `env` block of your client config
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 17 tools, 3 prompts, resources
+src/server.ts      MCP server: 18 tools, 3 prompts, resources
 src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts), the second group of libraries (more.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
 src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)
 src/diff.ts        page-to-text and Myers line diff for ia_wayback_diff
+src/cite.ts        APA, MLA and BibTeX citations for the cite tool
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning
 src/sanitize.ts    untrusted-text cleaning, injection flags, PII rules

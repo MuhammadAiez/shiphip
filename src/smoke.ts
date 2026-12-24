@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 17) throw new Error(`expected 17 tools, got ${tools.length}`);
+    if (tools.length !== 18) throw new Error(`expected 18 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -174,6 +174,16 @@ export async function smokeMain(): Promise<void> {
   await one("googlebooks", "pride and prejudice", "SHIPHIP_GOOGLE_BOOKS_KEY");
   await one("dpla", "pride and prejudice", "SHIPHIP_DPLA_KEY");
   await one("europeana", "pride and prejudice", "SHIPHIP_EUROPEANA_KEY");
+
+  await step("cite (archive.org item and a library record)", async () => {
+    const item = body(await client.callTool({ name: "cite", arguments: { identifier: "pride_and_prejudice_librivox" } }));
+    if (!/archive\.org\/details\/pride_and_prejudice_librivox/.test(item.data.apa)) throw new Error("bad APA for the item");
+    console.log(`      ${item.data.apa}`);
+    const found = body(await client.callTool({ name: "library_search", arguments: { query: "pride and prejudice", sources: ["gutenberg"], limit: 1 } }));
+    const rec = body(await client.callTool({ name: "cite", arguments: { record: found.data[0].editions[0] } }));
+    if (!rec.data.bibtex.startsWith("@book{")) throw new Error("bad BibTeX");
+    console.log(`      ${rec.data.mla}`);
+  });
 
   await step("library_check_rights (HathiTrust, OCLC 424023)", async () => {
     const b = body(await client.callTool({ name: "library_check_rights", arguments: { id_type: "oclc", id: "424023" } }));

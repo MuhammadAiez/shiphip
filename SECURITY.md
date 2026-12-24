@@ -14,4 +14,4 @@ Out of scope: content on archive.org itself (report that to the Internet Archive
 
 ## Design
 
-The security design is summarised in the README's "Security design" table.
+How shiphip stays read-only, follows each library's rules and handles untrusted text, with the code behind each claim and its limits, is in [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md). A short table is in the README's "Security design" section.

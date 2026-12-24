@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 (2026-12-24)
+
+### Added
+- `cite`: APA 7, MLA 9 and BibTeX citations for an archive.org item (by identifier) or for any edition `library_search` returns, with its license and the credit line the library asks for. Formatting is local; a record from a search makes no request.
+- [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md): how shiphip stays read-only, follows each library's rules and handles untrusted text, with the code behind each claim and a list of what it doesn't protect against.
+- Live smoke test covers `cite`.
+
+### Changed
+- The provenance note now says fields come from archive.org uploaders and library catalogers.
+
 ## 1.4.0 (2026-12-23)
 
 ### Added
