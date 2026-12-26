@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 21) throw new Error(`expected 21 tools, got ${tools.length}`);
+    if (tools.length !== 23) throw new Error(`expected 23 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -233,6 +233,24 @@ export async function smokeMain(): Promise<void> {
     const rec = body(await client.callTool({ name: "cite", arguments: { record: found.data[0].editions[0] } }));
     if (!rec.data.bibtex.startsWith("@book{")) throw new Error("bad BibTeX");
     console.log(`      ${rec.data.mla}`);
+  });
+
+  await step("reading lists (save an item, a library book and an archived page; open; export; delete)", async () => {
+    const list = "Smoke test list";
+    body(await client.callTool({ name: "reading_list_save", arguments: { list, identifier: "pride_and_prejudice_librivox", note: "audiobook" } }));
+    const found = body(await client.callTool({ name: "library_search", arguments: { query: "frankenstein", sources: ["gutenberg"], limit: 1 } }));
+    body(await client.callTool({ name: "reading_list_save", arguments: { list, record: found.data[0].editions[0] } }));
+    const snap = body(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
+    if (snap.data.snapshot_url) body(await client.callTool({ name: "reading_list_save", arguments: { list, page: { url: snap.data.snapshot_url, title: "Example Domain" } } }));
+    const opened = body(await client.callTool({ name: "reading_list", arguments: { list } }));
+    const want = snap.data.snapshot_url ? 3 : 2;
+    if (opened.data.length !== want) throw new Error(`expected ${want} items, got ${opened.data.length}`);
+    const apa = body(await client.callTool({ name: "reading_list", arguments: { list, format: "apa" } }));
+    for (const line of String(apa.data.text).split("\n")) console.log(`      ${line.slice(0, 160)}`);
+    const del = body(await client.callTool({ name: "reading_list_save", arguments: { action: "delete_list", list, confirm_name: list } }));
+    if (!del.deleted) throw new Error("list not deleted");
+    const files = fs.readdirSync(path.join(dataDir, "lists"));
+    if (files.length) throw new Error(`files left behind: ${files.join(", ")}`);
   });
 
   await step("library_check_rights (HathiTrust, OCLC 424023)", async () => {

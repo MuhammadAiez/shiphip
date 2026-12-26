@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0 (2026-12-26)
+
+- **Reading lists.** `reading_list_save` saves a book (from `library_search` or `find_book`), an archive.org item or an archived web page to a named list with your note, removes items, or deletes a list. `reading_list` shows your lists, one list's items, or exports a list as APA, MLA, BibTeX or Markdown. 23 tools.
+- Lists are JSON files in a `lists` folder inside shiphip's data folder. Names become safe file names, only links shiphip returns can be saved, sizes are capped, and files are written atomically. See docs/SECURITY-DESIGN.md.
+- `reading_list_save` is the only tool not marked read-only. It is marked destructive and local, so clients that ask before such tools will ask.
+- `SHIPHIP_READING_LISTS`: `on` (default), `read` (open lists only) or `off`. An HTTP server open beyond this machine defaults to `read`.
+
 ## 1.6.0 (2026-12-24)
 
 ### Added

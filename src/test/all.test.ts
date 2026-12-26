@@ -199,7 +199,7 @@ function parse(res: unknown): any {
   return JSON.parse(r.content[0]!.text);
 }
 
-test("MCP: tools are listed and marked read-only", async () => {
+test("MCP: tools are listed, and all but one are marked read-only", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
@@ -222,11 +222,19 @@ test("MCP: tools are listed and marked read-only", async () => {
     "library_search",
     "library_sources",
     "quote_check",
+    "reading_list",
+    "reading_list_save",
     "rescue_links",
     "research_pack",
     "site_history",
   ]);
-  assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false));
+  // Every tool reads, except reading_list_save, which writes reading lists in shiphip's own folder and says so.
+  for (const t of tools) {
+    const writes = t.name === "reading_list_save";
+    assert.equal(t.annotations?.readOnlyHint, !writes, t.name);
+    assert.equal(t.annotations?.destructiveHint, writes, t.name);
+  }
+  assert.equal(tools.find((t) => t.name === "reading_list_save")!.annotations?.openWorldHint, false);
 });
 
 test("MCP: recent items, search, item, validate, wayback", async () => {
@@ -440,7 +448,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 23);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -465,7 +473,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 21);
+    assert.equal(tools.length, 23);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -1168,4 +1176,110 @@ test("library_search: a library that hangs is left out at its deadline, the rest
   assert.ok(Date.now() - t0 < 3000);
   assert.match(r.per_source.loc!.error!, /didn't answer within/);
   assert.ok(r.books.length > 0);
+});
+
+
+// ---------- reading lists ----------
+import { ListStore, slugify, saveUrlAllowed, exportList, LIST_LIMITS } from "../lists.js";
+
+test("lists: names become safe file names; only shiphip's own links can be saved", () => {
+  assert.equal(slugify("Climate Reading, 2027!"), "climate-reading-2027");
+  assert.equal(slugify("../../etc/passwd"), "etc-passwd");
+  assert.equal(slugify("Café Société"), "cafe-societe");
+  assert.throws(() => slugify("///"));
+  assert.ok(saveUrlAllowed("https://archive.org/details/frankenstein00shel"));
+  assert.ok(saveUrlAllowed("https://web.archive.org/web/2002/http://example.com/"));
+  assert.ok(saveUrlAllowed("https://www.gutenberg.org/ebooks/84"));
+  for (const bad of ["http://archive.org/details/x", "https://evil.example/x", "https://user:pw@archive.org/", "file:///etc/passwd", "https://archive.org:8443/"]) assert.equal(saveUrlAllowed(bad), false, bad);
+});
+
+test("lists: add, dedupe, remove, export and delete stay inside the data folder", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ia-mcp-lists-"));
+  const ls = new ListStore(dir);
+  const a = ls.add("Gothic novels", { kind: "book", title: "Frankenstein", authors: ["Shelley, Mary"], year: 1818, url: "https://www.gutenberg.org/ebooks/84", site: "Project Gutenberg", license: "Public domain in the USA", note: "1818 text" });
+  assert.equal(a.created_list, true);
+  const again = ls.add("gothic NOVELS", { kind: "book", title: "Frankenstein", url: "https://www.gutenberg.org/ebooks/84", site: "Project Gutenberg", note: "the 1818 text" });
+  assert.equal(again.already_saved, true);
+  assert.equal(ls.get("Gothic novels")!.items.length, 1);
+  assert.equal(ls.get("Gothic novels")!.items[0]!.note, "the 1818 text");
+  assert.throws(() => ls.add("Gothic novels", { kind: "web", title: "x", url: "https://evil.example/x", site: "x" }), /Only links that shiphip returns/);
+  ls.add("Gothic novels", { kind: "item", title: "Dracula", authors: ["Stoker, Bram"], year: 1897, url: "https://archive.org/details/dracula00stok", site: "Internet Archive" });
+  assert.deepEqual(fs.readdirSync(path.join(dir, "lists")), ["gothic-novels.json"]);
+  const md = exportList(ls.get("Gothic novels")!, "markdown");
+  assert.match(md.text, /^# Gothic novels/);
+  assert.match(md.text, /\[Frankenstein\]\(https:\/\/www\.gutenberg\.org\/ebooks\/84\)/);
+  const bib = exportList(ls.get("Gothic novels")!, "bibtex");
+  assert.equal((bib.text.match(/^@/gm) ?? []).length, 2);
+  assert.equal(ls.remove("Gothic novels", ["https://archive.org/details/dracula00stok"]).removed, 1);
+  assert.equal(ls.all()[0]!.items, 1);
+  assert.throws(() => ls.delete("Gothic novels", "something else"), /repeat its name/);
+  assert.equal(ls.delete("Gothic novels", "gothic novels"), true);
+  assert.deepEqual(ls.all(), []);
+});
+
+test("lists: a hand-edited or tampered file is cleaned, not trusted", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ia-mcp-lists-"));
+  fs.mkdirSync(path.join(dir, "lists"));
+  fs.writeFileSync(path.join(dir, "lists", "x.json"), JSON.stringify({ name: "X", items: [{ url: "https://evil.example/", title: "bad" }, { url: "https://archive.org/details/ok", title: "Good\u202e<b>title</b>", kind: "weird" }] }));
+  fs.writeFileSync(path.join(dir, "lists", "broken.json"), "{not json");
+  const ls = new ListStore(dir);
+  const l = ls.get("x")!;
+  assert.equal(l.items.length, 1);
+  assert.equal(l.items[0]!.kind, "item");
+  assert.doesNotMatch(l.items[0]!.title, /[<\u202e]/);
+  assert.equal(ls.get("broken"), null);
+  assert.equal(ls.all().length, 1);
+});
+
+test("lists: caps on items and lists", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ia-mcp-lists-"));
+  const ls = new ListStore(dir);
+  for (let i = 0; i < LIST_LIMITS.lists; i++) ls.add(`list ${i}`, { kind: "item", title: "t", url: `https://archive.org/details/i${i}`, site: "Internet Archive" });
+  assert.throws(() => ls.add("one more", { kind: "item", title: "t", url: "https://archive.org/details/z", site: "Internet Archive" }), /already have 50 lists/);
+});
+
+test("MCP: reading_list_save and reading_list work end to end", async () => {
+  const client = await connect(testConfig());
+  const saved = parse(await client.callTool({ name: "reading_list_save", arguments: { list: "Climate sources", identifier: "global-temp-dataset-2026", note: "for chapter 2" } }));
+  assert.equal(saved.created_list, true);
+  assert.match(saved.data.title, /Global surface temperature/);
+  const page = parse(await client.callTool({ name: "reading_list_save", arguments: { list: "Climate sources", page: { url: "http://web.archive.org/web/20240101000000/https://example.com/", title: "Example" } } }));
+  assert.equal(page.data.url, "https://web.archive.org/web/20240101000000/https://example.com/");
+  const bad = (await client.callTool({ name: "reading_list_save", arguments: { list: "Climate sources", page: { url: "https://evil.example/" } } })) as any;
+  assert.equal(bad.isError, true);
+  const all = parse(await client.callTool({ name: "reading_list", arguments: {} }));
+  assert.deepEqual(all.lists.map((l: any) => [l.name, l.items]), [["Climate sources", 2]]);
+  const items = parse(await client.callTool({ name: "reading_list", arguments: { list: "climate sources" } }));
+  assert.equal(items._provenance.trust, "untrusted-public-data");
+  assert.equal(items.data.length, 2);
+  const apa = parse(await client.callTool({ name: "reading_list", arguments: { list: "Climate sources", format: "apa" } }));
+  assert.match(apa.data.text, /Global surface temperature/);
+  const del = (await client.callTool({ name: "reading_list_save", arguments: { action: "delete_list", list: "Climate sources" } })) as any;
+  assert.equal(del.isError, true);
+});
+
+test("MCP: SHIPHIP_READING_LISTS=read keeps only the reader, and off removes both", async () => {
+  const read = await (await connect(testConfig({ readingLists: "read" }))).listTools();
+  assert.ok(read.tools.some((t) => t.name === "reading_list"));
+  assert.ok(!read.tools.some((t) => t.name === "reading_list_save"));
+  assert.ok(read.tools.every((t) => t.annotations?.readOnlyHint === true));
+  const off = await (await connect(testConfig({ readingLists: "off" }))).listTools();
+  assert.equal(off.tools.length, 21);
+});
+
+test("HTTP: a server open beyond this machine only reads lists unless its owner turns saving on", async () => {
+  const { serveHttp } = await import("../serve-http.js");
+  delete process.env.SHIPHIP_READING_LISTS;
+  const srv = await serveHttp(testConfig(), { host: "0.0.0.0", port: 0, token: "x".repeat(32) }, { fetchImpl: makeFakeFetch().fetchImpl });
+  try {
+    const port = (srv.address() as { port: number }).port;
+    const client = new Client({ name: "http-test", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { requestInit: { headers: { authorization: `Bearer ${"x".repeat(32)}` } } }));
+    const { tools } = await client.listTools();
+    assert.ok(tools.some((t) => t.name === "reading_list"));
+    assert.ok(!tools.some((t) => t.name === "reading_list_save"));
+    await client.close();
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
 });

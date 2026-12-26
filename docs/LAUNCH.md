@@ -9,8 +9,8 @@ Everything here is prepared but **not done**. Each step makes something public, 
 3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
 4. **Publish to npm.**
    - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
-   - Create a GitHub release with tag `v1.6.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
-   - Check `npx -y shiphip --version` prints `1.6.0`.
+   - Create a GitHub release with tag `v1.7.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
+   - Check `npx -y shiphip --version` prints `1.7.0`.
 5. **List in the official MCP Registry** (needs step 4 first):
    ```bash
    mcp-publisher login github     # as MuhammadAiez

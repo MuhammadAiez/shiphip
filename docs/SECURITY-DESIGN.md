@@ -1,14 +1,23 @@
 # How shiphip stays safe
 
-shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to stay read-only, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.6.0 on 2026-12-24.
+shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to only read from the web, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.7.0 on 2026-12-26.
 
 To report a problem, see [SECURITY.md](../SECURITY.md).
 
-## 1. It only reads
+## 1. It only reads from the web, and writes only its own files
 
 - **Every outside request only reads.** All archive.org and library traffic goes through one function, `IAClient.fetchRaw` in `src/http.ts`, and it always sends `method: "GET"`. The link checker behind `rescue_links` (`src/linkcheck.ts`) sends `HEAD`, or a `GET` for a single byte when a site doesn't answer `HEAD`. There is no code that posts, uploads, edits or deletes anything anywhere. Save Page Now, which would make the Wayback Machine capture a page, is not built in.
-- **Every tool says so.** All 21 tools are registered with `readOnlyHint: true` and `destructiveHint: false` (`src/server.ts`), and a test fails if one isn't (`src/test/all.test.ts`, "tools/list").
-- **The only files it writes are its own.** Daily digests, a small state file, the audit log and the Project Gutenberg catalog copy, all inside its data folder (`src/store.ts`, `src/daily.ts`, `src/library/index.ts`). It never writes anywhere a tool argument points to.
+- **Every tool says what it does.** 22 of the 23 tools are registered with `readOnlyHint: true` and `destructiveHint: false`. The one that writes, `reading_list_save`, is registered with `readOnlyHint: false`, `destructiveHint: true` and `openWorldHint: false`, so clients that ask before a tool changes something will ask (`src/server.ts`). A test fails if any tool's labels change (`src/test/all.test.ts`, "MCP: tools are listed, and all but one are marked read-only").
+- **The only files it writes are its own.** Daily digests, a small state file, the audit log, the Project Gutenberg catalog copy and reading lists, all inside its data folder (`src/store.ts`, `src/daily.ts`, `src/library/index.ts`, `src/lists.ts`). It never writes anywhere a tool argument points to.
+- **Reading lists are the one thing a tool call writes, and they are fenced in** (`src/lists.ts`, tested in "lists: …"):
+  - files go only in the `lists` folder inside the data folder, one JSON file per list;
+  - a list's name becomes its file name only after it is reduced to letters, digits and dashes (at most 60), so a name like `../../etc/passwd` becomes `etc-passwd.json` in that folder;
+  - only links shiphip itself returns can be saved: `https` links to archive.org, the Wayback Machine or one of the libraries' own sites;
+  - at most 50 lists, 500 items a list and 1 MB a file; titles and notes are cleaned and cut to length;
+  - files are written atomically (a temporary file, then a rename) and owner-only on Linux and macOS;
+  - a file that was edited by hand or tampered with is read cleanly or skipped, never trusted: items with other links are dropped and text is cleaned again;
+  - deleting a whole list needs its name repeated in `confirm_name`;
+  - `SHIPHIP_READING_LISTS=read` keeps only `reading_list`, which opens saved lists, and `off` removes both list tools.
 
 ## 2. It only talks to hosts it knows, with one fenced exception
 
@@ -45,6 +54,7 @@ Everything that comes back from archive.org and the libraries is written by uplo
 - **Suspicious text is flagged.** Phrases that try to instruct an AI ("ignore previous instructions", fake `system:` lines, "send your API key", `curl … | sh` and others) are flagged in `injection_flags` (`looksLikeInjection`). In the daily digest and `ia_recent_items`, flagged items are scored down and hidden unless the agent asks for them. Library search results keep the flags on each result. `ia_read_text`, `library_read_text` and `ia_wayback_diff` keep them too and add a plain warning.
 - **Links are checked.** Links in library data are kept only if they point to that library's own site, over HTTPS. Others are dropped or replaced with a search link. Europeana's own links carry the API key, so shiphip builds clean ones from the record ID instead.
 - **Personal data is dropped.** Uploader email addresses and similar fields are removed from archive.org metadata, and so is any remaining field that contains an email address (`src/quality.ts`). Open Textbook Library reviewers' names are left out of results.
+- **Saved lists are still untrusted.** Titles in a reading list came from public sources, so `reading_list` returns them in the same `_provenance` envelope with injection flags and a warning.
 - **Bounded output.** Responses over 8 MB are refused, requests time out after 20 seconds, APIs must answer with JSON, and each tool result is trimmed to 60,000 characters without breaking its JSON (`fitOutput`).
 
 ## 5. Keys and secrets
@@ -63,6 +73,7 @@ Everything that comes back from archive.org and the libraries is written by uplo
 
 - Listens on `127.0.0.1` by default. It refuses to start on any other address without a bearer token of at least 16 characters, and compares the token in constant time (`src/serve-http.ts`).
 - Checks `Host` and `Origin` headers against DNS-rebinding attacks, caps request bodies at 1 MB, and times out slow requests.
+- When it listens beyond this machine, callers can open saved reading lists but not change them: `reading_list_save` isn't offered unless the owner sets `SHIPHIP_READING_LISTS=on` (`serveHttp`; tested in "HTTP: a server open beyond this machine only reads lists…").
 
 ## Limits
 
@@ -79,4 +90,5 @@ These are the things shiphip does not protect against. They're stated here so no
 - **Link checks reach third-party sites.** `rescue_links` makes each linked site see a request from your machine, with shiphip's User-Agent and your IP address. A request is only `HEAD` or a one-byte `GET`, but a badly built site that changes something on a plain visit would still see a visit.
 - **The address checks cover the ranges listed above.** They are written by hand. A network that routes other address ranges internally, such as a company that uses public addresses inside its own network, isn't protected by them.
 - **The quote checker and site history are only as good as the index.** `quote_check` shows the earliest match in the sources it searched, sorted by catalog year, and catalog years can be wrong. `site_history` lists only captures the Wayback Machine has; from cloud servers the Wayback Machine often refuses to serve the archived pages, so titles may be missing there.
+- **Reading lists are plain files.** Anyone who can use your account can read or change them, and two copies of shiphip saving to the same list at the same moment keep only the later save. Notes you write are stored as written, so don't put anything secret in them. Over HTTP with saving turned on, every caller shares the same lists.
 - **It depends on other code.** shiphip uses the MCP TypeScript SDK and zod. CI runs `npm audit` for high-severity issues, and Dependabot proposes updates, but a flaw in a dependency would still affect shiphip.

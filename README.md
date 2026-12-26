@@ -2,7 +2,7 @@
 
 **The Internet Archive and a dozen free libraries, made safe and useful for AI agents.**
 
-shiphip is a read-only [MCP](https://modelcontextprotocol.io) server that gives AI agents the Internet Archive, the Wayback Machine and a dozen free libraries, with every source's rules built in and every result labeled with its license.
+shiphip is an [MCP](https://modelcontextprotocol.io) server that only reads from the web. It gives AI agents the Internet Archive, the Wayback Machine and a dozen free libraries, with every source's rules built in and every result labeled with its license.
 
 **Five tools that do a whole job in one call:**
 
@@ -17,6 +17,8 @@ shiphip is a read-only [MCP](https://modelcontextprotocol.io) server that gives 
 Underneath, shiphip scans the roughly 50,000 items that go public on archive.org every day, throws out spam, test uploads and prompt-injection bait, and ranks the rest for agents. Agents can also search the whole archive, read the text of books and newspapers, search inside research papers and TV news captions, compare two versions of a web page, and cite anything they find.
 
 **One search across free libraries.** `library_search` searches Project Gutenberg, Open Library, Wikisource, the Library of Congress, Standard Ebooks, LibriVox audiobooks, OpenStax and Open Textbook Library textbooks, and the Directory of Open Access Books at once, checks HathiTrust for rights, groups the results by book, and labels every one with its license. Add free keys and it searches Google Books, the Digital Public Library of America and Europeana too.
+
+**Reading lists.** An agent can save what it finds to a named list, such as "Climate essay sources", and reopen it next week or export it as APA, MLA or BibTeX. Lists are small files in shiphip's own folder on your computer.
 
 No API key needed. No account. Nothing is ever written to archive.org or any library.
 
@@ -41,6 +43,7 @@ Then ask:
 - *"What changed on example.com between its last two Wayback snapshots?"*
 - *"Find a free copy of Frankenstein and read me the first chapter."*
 - *"Cite that edition in APA and BibTeX, with its license."*
+- *"Save that to my 'Climate essay' list."* Then next week: *"Open my Climate essay list and give me the bibliography in APA."*
 
 ## Why shiphip
 
@@ -78,11 +81,13 @@ Then ask:
 | `library_search` | One search across up to 12 free libraries (ebooks, audiobooks, textbooks, open access books, library collections), with HathiTrust rights checks. Grouped by book, a license on every result, `free_to_read_only` filter | the libraries |
 | `library_read_text` | Read a Wikisource text (with its chapter list) or a Library of Congress digitized book, paging with `next_offset` | wikisource.org, loc.gov |
 | `library_check_rights` | Is this book free to read? HathiTrust rights for every digitized volume, by OCLC, ISBN, LCCN or HathiTrust ID | hathitrust.org |
+| `reading_list_save` | Save a book, archive.org item or archived web page to a named list, with your note; remove items or delete a list. The only tool that writes, and only to shiphip's own folder | none (archive.org for an item's details) |
+| `reading_list` | Show your saved lists, one list's items, or export a list as APA, MLA, BibTeX or Markdown | none (local files) |
 | `cite` | APA, MLA and BibTeX for an archive.org item or any `library_search` edition, with its license and the library's credit line | archive.org (items only) |
 | `library_sources` | Each library's holdings, what shiphip uses, its rate limit, default license, how to credit it and whether its key is set; plus the libraries left out and why | none |
 | `ia_server_status` | Requests, cache, retries, circuit breaker, limits, audit-log integrity | none |
 
-Every tool is marked read-only, declares an output schema and returns structured content as well as text.
+Every tool declares an output schema and returns structured content as well as text. Every tool is marked read-only except `reading_list_save`, which is marked as one that changes things, so clients that ask before such tools will ask you first.
 
 **Prompts** (slash commands in Claude and other clients): `whats_new_for_agents`, `research_in_archive`, `page_history`.
 
@@ -157,7 +162,7 @@ args = ["-y", "shiphip"]
 npx -y shiphip serve --http            # http://127.0.0.1:8787/mcp
 ```
 
-The HTTP transport is stateless Streamable HTTP. It listens on 127.0.0.1 by default and checks `Host` and `Origin` against DNS rebinding. To expose it, set a token: `IA_HTTP_TOKEN=<long random secret> npx -y shiphip serve --http --host 0.0.0.0`; clients then send `Authorization: Bearer <secret>`.
+The HTTP transport is stateless Streamable HTTP. It listens on 127.0.0.1 by default and checks `Host` and `Origin` against DNS rebinding. To expose it, set a token: `IA_HTTP_TOKEN=<long random secret> npx -y shiphip serve --http --host 0.0.0.0`; clients then send `Authorization: Bearer <secret>`. An exposed server lets callers open saved reading lists but not change them; set `SHIPHIP_READING_LISTS=on` if you want them to.
 
 With Docker: `docker build -t shiphip . && docker run -e IA_HTTP_TOKEN=<secret> -p 8787:8787 -v shiphip-data:/data shiphip`
 </details>
@@ -260,7 +265,8 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
 | Abusing archive.org | Token-bucket rate limit (default 1 request/s, max 5), concurrency cap, per-minute tool-call budget, backoff on 429/5xx honouring `Retry-After`, a circuit breaker, a 15-minute LRU cache, shared in-flight requests, and a descriptive User-Agent as archive.org's bot guidance asks |
-| HTTP transport | Loopback by default; non-loopback binds refuse to start without a 16+ character bearer token; `Host` and `Origin` checks; 1 MB body cap; constant-time token comparison |
+| Writing files | Only `reading_list_save` writes, and only JSON files in the `lists` folder inside shiphip's data folder. List names become safe file names (letters, digits and dashes), only links shiphip itself returns can be saved, and sizes are capped (50 lists, 500 items, 1 MB a list). Turn it off with `SHIPHIP_READING_LISTS=read` or `off` |
+| HTTP transport | Loopback by default; when exposed beyond this machine, saved lists can be read but not changed unless `SHIPHIP_READING_LISTS=on` is set; non-loopback binds refuse to start without a 16+ character bearer token; `Host` and `Origin` checks; 1 MB body cap; constant-time token comparison |
 | Bad input | Every argument is checked with zod: identifier pattern, media type enum, date formats, query length and term limits, no leading wildcards |
 | Huge or hostile responses | Timeout (20 s), response size cap (8 MB), JSON-only parsing for APIs, tool output budget (60,000 characters, trimmed safely) |
 | Tampering and accountability | Hash-chained audit log of every tool call. Arguments are stored only as a SHA-256 hash. `npx shiphip audit-verify` or `ia_server_status` checks the chain |
@@ -275,7 +281,8 @@ All optional, as environment variables (in the `env` block of your client config
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `IA_DATA_DIR` | per-user folder (above) | Digests, state, audit log |
+| `IA_DATA_DIR` | per-user folder (above) | Digests, state, audit log, reading lists |
+| `SHIPHIP_READING_LISTS` | `on` (`read` over HTTP beyond this machine) | `on`: save and open lists; `read`: open saved lists only; `off`: no list tools |
 | `IA_CONTACT` | this repo's URL | Contact URL or inbox added to the User-Agent |
 | `IA_AGENT_MODEL` | empty | Model name added to the User-Agent, as archive.org asks of AI agents |
 | `IA_RATE_PER_SEC` | `1` | Requests per second (0.1 to 5) |
@@ -311,7 +318,7 @@ All optional, as environment variables (in the `env` block of your client config
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 21 tools, 3 prompts, resources
+src/server.ts      MCP server: 23 tools, 3 prompts, resources
 src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts), the second group of libraries (more.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
@@ -319,6 +326,7 @@ src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text
 src/diff.ts        page-to-text and Myers line diff for ia_wayback_diff
 src/cite.ts        APA, MLA and BibTeX citations for the cite tool
 src/power.ts       the five headline tools: quote_check, research_pack, site_history, rescue_links, find_book
+src/lists.ts       reading lists: safe names, capped sizes, atomic files, exports
 src/linkcheck.ts   fenced link checker for rescue_links (address checks, pinned DNS, redirects, limits)
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning

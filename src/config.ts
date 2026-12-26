@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-export const VERSION = "1.6.0";
+export const VERSION = "1.7.0";
 export const TOOL_NAME = "shiphip";
 export const REPO_URL = "https://github.com/MuhammadAiez/shiphip";
 
@@ -10,6 +10,12 @@ export const REPO_URL = "https://github.com/MuhammadAiez/shiphip";
  * MCP clients such as Claude Desktop start servers from an unpredictable working
  * folder (on Windows often C:\Windows\System32), so a relative ./data is not safe.
  */
+/** SHIPHIP_READING_LISTS=on|read|off. Anything else means the default, "on". */
+export function readingListsEnv(env: NodeJS.ProcessEnv = process.env): "on" | "read" | "off" {
+  const v = env.SHIPHIP_READING_LISTS?.trim().toLowerCase();
+  return v === "read" || v === "off" ? v : "on";
+}
+
 export function defaultDataDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
   const p = platform === "win32" ? path.win32 : path.posix;
   if (platform === "win32") return p.join(env.LOCALAPPDATA || p.join(home, "AppData", "Local"), TOOL_NAME);
@@ -55,6 +61,8 @@ function safeHeaderValue(raw: string | undefined, max = 120): string {
 
 export interface Config {
   dataDir: string;
+  /** Reading lists: "on" (save and read), "read" (read saved lists only) or "off" (no list tools). */
+  readingLists: "on" | "read" | "off";
   ratePerSec: number;
   maxConcurrency: number;
   userAgent: string;
@@ -102,6 +110,7 @@ export function loadConfig(): Config {
 
   return {
     dataDir: process.env.IA_DATA_DIR?.trim() ? path.resolve(process.env.IA_DATA_DIR.trim()) : defaultDataDir(),
+    readingLists: readingListsEnv(),
     ratePerSec: numEnv("IA_RATE_PER_SEC", 1, 0.1, 5),
     maxConcurrency: intEnv("IA_MAX_CONCURRENCY", 2, 1, 4),
     userAgent,

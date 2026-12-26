@@ -129,6 +129,8 @@ export async function serveHttp(cfg: Config, opts: HttpOptions, deps: { fetchImp
     );
   }
   if (opts.token && opts.token.length < 16) throw new Error("The HTTP token must be at least 16 characters");
+  // Reached from beyond this machine, a server must not let callers write to its disk unless its owner says so.
+  if (!LOOPBACK.has(opts.host) && !process.env.SHIPHIP_READING_LISTS?.trim() && cfg.readingLists === "on") cfg = { ...cfg, readingLists: "read" };
   const ctx = createContext(cfg, deps);
   const server = http.createServer(createHttpHandler(ctx, opts));
   server.requestTimeout = 120_000;
