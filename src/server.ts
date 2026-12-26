@@ -924,6 +924,8 @@ export function buildServer(ctx: ServerContext): McpServer {
             kind: "web",
             title: a.page!.title || u.replace(/^https:\/\/web\.archive\.org\/web\/\d+[a-z_]*\//, ""),
             url: u,
+            // The capture's year, so citations don't read "n.d."
+            year: Number(/\/web\/(\d{4})/.exec(u)![1]),
             site: "Internet Archive Wayback Machine",
             license: "Archived copy of someone else's page; reuse rights belong to its owner",
             credit: "Internet Archive Wayback Machine",

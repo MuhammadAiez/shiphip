@@ -1245,6 +1245,7 @@ test("MCP: reading_list_save and reading_list work end to end", async () => {
   assert.match(saved.data.title, /Global surface temperature/);
   const page = parse(await client.callTool({ name: "reading_list_save", arguments: { list: "Climate sources", page: { url: "http://web.archive.org/web/20240101000000/https://example.com/", title: "Example" } } }));
   assert.equal(page.data.url, "https://web.archive.org/web/20240101000000/https://example.com/");
+  assert.equal(page.data.year, 2024);
   const bad = (await client.callTool({ name: "reading_list_save", arguments: { list: "Climate sources", page: { url: "https://evil.example/" } } })) as any;
   assert.equal(bad.isError, true);
   const all = parse(await client.callTool({ name: "reading_list", arguments: {} }));
