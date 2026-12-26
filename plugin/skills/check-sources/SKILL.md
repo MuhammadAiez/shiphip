@@ -17,14 +17,14 @@ If the draft looks confidential, tell the user that its quotes, titles and links
 
 If the user has the shiphip server connected, its `check_sources` tool does this step in one call: pass the draft as `text`, and references that have only an author and title in `claims`. Otherwise use your web fetch tool on the addresses below. If you have no way to open web pages, say so and stop.
 
-When you fetch JSON, ask for the exact field values. URL-encode what you put in an address.
+Use the web fetch tool, not shell commands. When you fetch JSON, ask for the exact field values. URL-encode what you put in an address.
 
 - **DOI:** `https://api.crossref.org/works/{doi}`. Compare `title`, `author` and `issued` with the draft. An `updated-by` entry of type `retraction` or `withdrawal`, or a title that starts with "RETRACTED", means the paper was retracted. On a 404, or for a DOI that starts with `10.48550`, use `https://api.datacite.org/dois/{doi}`. If both answer 404, the DOI isn't in either registry.
 - **Paper without a DOI:** `https://api.crossref.org/works?query.bibliographic={title and first author}&rows=5&select=DOI,title,author,issued`. This always returns its nearest matches, so accept one only if the title is the same and the author fits. Preprints: `https://api.datacite.org/dois?query=titles.title:"{title}" AND creators.name:{surname}&page[size]=5`.
 - **Book:** `https://openlibrary.org/search.json?title={title}&author={author}&limit=5&fields=title,author_name,first_publish_year`, or `https://openlibrary.org/search.json?isbn={isbn}&fields=title,author_name` for an ISBN.
 - **Link:** open it. If it fails, ask the Wayback Machine for a copy: `https://archive.org/wayback/available?url={url}`.
-- **Quote with a link:** open the page and ask for the passage that contains the quote, copied word for word, or "not present". Compare it with the draft yourself, word by word: one dropped "not" reverses a meaning. If the page won't open, or the quote isn't there, try the archived copy.
-- **Quote from a book or paper with no link:** search the web for the exact words in quotation marks, then open the best result and confirm the words and who wrote them. Quote collections are not evidence; look for the work itself.
+- **Quote with a link:** open the page and ask for the passage that contains the quote, copied word for word, or "not present". Compare it with the draft yourself, word by word: one dropped "not" reverses a meaning. Punctuation, capitals and spelling differ between editions, so they don't make a quote wrong; mention them only as a note. If the page won't open, or the quote isn't there, try the archived copy.
+- **Quote from a book or paper with no link:** search the web for the exact words in quotation marks, then open the best result and confirm the words and who wrote them. Quote collections are not evidence; look for the work itself. Don't open gutenberg.org, which asks programs to stay off its pages; Wikisource has many of the same books.
 
 ## 3. Give each one a verdict
 
