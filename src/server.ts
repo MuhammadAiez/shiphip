@@ -551,7 +551,7 @@ export function buildServer(ctx: ServerContext): McpServer {
       title: "Search scholarly papers",
       description:
         "Search the research papers the Internet Archive holds (PubMed Central, arXiv, DOI-mirrored journals and more, the corpus behind scholar.archive.org). " +
-        "fulltext=true (default) searches inside the papers and returns the matching passages; fulltext=false searches titles and metadata. " +
+        "fulltext=true (default) searches inside the papers and returns the matching passages; fulltext=false searches titles and metadata. When the full-text search is down, titles and metadata are searched instead and a notice says so. " +
         "Pass doi to find the archived copy of one paper. Read a paper with ia_read_text. scope=all_texts searches every digitized text, books included.",
       inputSchema: {
         query: queryTextSchema.optional().describe("Words or a phrase in quotes, e.g. \"mosquito-borne\" AND China"),
@@ -578,6 +578,9 @@ export function buildServer(ctx: ServerContext): McpServer {
       const r = await ia.scholarSearch({ query: a.query, fulltext: a.fulltext, yearFrom: a.year_from, yearTo: a.year_to, scope: a.scope, limit: a.limit });
       return untrustedEnvelope(r.mode === "fulltext" ? "archive.org full-text search" : "archive.org advanced search", r.papers, {
         mode: r.mode,
+        ...(r.fulltext_unavailable
+          ? { notice: "archive.org's search inside papers is turning requests away right now, so these results match titles and metadata only and have no passages. Papers that mention the topic only in their text are missing. Try again in a few minutes for a full search." }
+          : {}),
         total_matches: r.total,
         returned: r.papers.length,
         next_step: "Read a paper with ia_read_text using its identifier",

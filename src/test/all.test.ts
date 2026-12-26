@@ -1529,3 +1529,35 @@ test("plugin: the directory edition is a skill and text only, and both editions 
   const skill = (p: string) => fs.readFileSync(path.join(root, p, "skills/check-sources/SKILL.md"), "utf8");
   assert.equal(skill("plugin"), skill("plugin-full"));
 });
+
+test("full-text search: a refused query is tried again, then titles are searched instead, and the query is never blamed", async () => {
+  const base = makeFakeFetch();
+  const make = (failures: number) => {
+    let n = 0;
+    const fetchImpl = async (url: string, init: RequestInit) => {
+      if (!url.includes("page_production")) return base.fetchImpl(url, init);
+      // What archive.org sent on 2026-12-26: HTTP 400 with the reason inside.
+      if (n++ < failures) return new Response(JSON.stringify({ response: { header: { succeeded: false }, body: null, errors: [{ message: "The search backend encountered an exception (the FTS API request failed, the error reported was: HTTP 502)" }] } }), { status: 400, headers: { "content-type": "application/json" } });
+      return base.fetchImpl(url, init);
+    };
+    const ia = new InternetArchive(new IAClient(testConfig(), fetchImpl));
+    ia.searchRetryDelaysMs = [5, 5];
+    return { ia, calls: () => n };
+  };
+  const search = (ia: InternetArchive, query = "malaria") => ia.scholarSearch({ query, fulltext: true, scope: "papers", limit: 3 });
+  const twice = make(2);
+  const ok = await search(twice.ia);
+  assert.equal(ok.mode, "fulltext");
+  assert.equal(ok.fulltext_unavailable, undefined);
+  assert.equal(twice.calls(), 3);
+  const down = make(99);
+  const fallback = await search(down.ia);
+  assert.equal(down.calls(), 3, "it stops after its last pause");
+  assert.equal(fallback.mode, "metadata");
+  assert.equal(fallback.fulltext_unavailable, true);
+  assert.ok(fallback.papers.length > 0);
+  await assert.rejects(down.ia.quoteSearch("a truth universally acknowledged", { limit: 3 }), /Nothing is wrong with the query/);
+  const bad = make(0);
+  await assert.rejects(search(bad.ia, "((( broken"), /refused the query/);
+  assert.equal(bad.calls(), 1, "a real query mistake is not retried");
+});
