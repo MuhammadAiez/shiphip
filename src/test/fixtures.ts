@@ -425,7 +425,7 @@ const CROSSREF_WORKS = [
 function datacite(u: URL): Response {
   const rec = { id: "10.48550/arxiv.1706.03762", attributes: { doi: "10.48550/arxiv.1706.03762", titles: [{ title: "Attention Is All You Need" }], creators: [{ name: "Vaswani, Ashish" }, { name: "Shazeer, Noam" }], publicationYear: 2017, publisher: "arXiv", types: { resourceTypeGeneral: "Preprint" } } };
   const send = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/vnd.api+json" } });
-  if (u.pathname === "/dois") return send([rec]);
+  if (u.pathname === "/dois") return send(/creators\.name:(?!vaswani)/i.test(u.searchParams.get("query") ?? "") ? [] : [rec]);
   return decodeURIComponent(u.pathname) === `/dois/${rec.id}` ? send(rec) : new Response("{}", { status: 404 });
 }
 

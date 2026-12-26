@@ -416,7 +416,7 @@ class SourceChecker {
 
   private async byTitle(c: SourceClaim): Promise<Part> {
     const title = c.title!;
-    const [cr, dc, books] = await Promise.allSettled([this.d.crossref.search(`${title}${c.author ? ` ${c.author}` : ""}`), this.d.datacite.search(title), this.d.library.openLibrarySearch(title, 8)]);
+    const [cr, dc, books] = await Promise.allSettled([this.d.crossref.search(`${title}${c.author ? ` ${c.author}` : ""}`), this.d.datacite.search(title, c.author ? surname(c.author) : ""), this.d.library.openLibrarySearch(title, 8)]);
     const options: { score: number; part: Part }[] = [];
     for (const papers of [cr, dc]) {
       if (papers.status !== "fulfilled") continue;

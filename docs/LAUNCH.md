@@ -29,12 +29,12 @@ The order matters: each step needs the one before it.
    ```bash
    npm publish --access public
    ```
-   Check that this prints `1.7.1`:
+   Check that this prints `1.8.0`:
    ```bash
    npx -y shiphip@latest --version
    ```
 4. **Turn on trusted publishing for every later version.** npmjs.com → shiphip → Settings → Trusted publisher → GitHub Actions: owner `MuhammadAiez`, repository `shiphip`, workflow `release.yml`, and allow direct `npm publish`. No npm token is stored in GitHub (npm plans to stop token publishing without 2FA in January 2027). Do this just before the next release: npm drops a publisher that isn't used within 2 days.
-5. **Create the GitHub release `v1.7.1`.** The workflow tests it, sees the version is already on npm and stops there. Later releases publish themselves.
+5. **Create the GitHub release `v1.8.0`.** The workflow tests it, sees the version is already on npm and stops there. Later releases publish themselves.
 6. **List it in the official MCP Registry,** which many directories and clients read. Install `mcp-publisher` from https://github.com/modelcontextprotocol/registry/releases, then in the repository folder:
    ```bash
    mcp-publisher login github
@@ -45,8 +45,8 @@ The order matters: each step needs the one before it.
 
 ## Phase 2: prove it (the following two weeks)
 
-7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the five headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
-8. **Record the demo** (30 seconds): "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen), then "Check the links in this README". Put it at the top of the README.
+7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the six headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
+8. **Record the demo** (30 seconds): paste a draft with one real quote, one changed word and one made-up paper, and ask "Are these sources real?" Then "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen). Put it at the top of the README.
 9. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
 10. **Claude's own directory** no longer takes local servers by themselves, but takes a plugin that includes one: a public repository folder with `.claude-plugin/plugin.json`, a README, a license and an `.mcp.json` that starts `npx -y shiphip@<exact version>`. Submit at https://claude.ai/directory/manage as "Plugin bundle" (needs a paid plan). A person reviews plugins that use npx, so allow time.
 
@@ -66,18 +66,20 @@ Not before: late December and the first week of January are quiet, and a launch 
 ## Draft texts
 
 ### One line (registry, directories)
-Safe MCP server: the Internet Archive and 12 free libraries. Search, read, licenses. No key needed.
+Checks whether your AI's sources are real, with the Internet Archive and free libraries. No key.
 
 ### awesome-mcp-servers entry (Search / Data section)
 ```
-- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Research server for the Internet Archive, the Wayback Machine and 12 free libraries: find where a quote first appeared, cited research packs, a website's history year by year, archived copies for dead links, and every free copy of a book, each with its license. No API key.
+- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Checks whether the quotes, links, papers and books in a draft are real, using the Internet Archive, Crossref and 12 free libraries. Also: find where a quote first appeared, cited research packs, a website's history year by year, archived copies for dead links, and every free copy of a book, each with its license. No API key.
 ```
 
 ### Show HN
-**Title:** Show HN: shiphip – one MCP server for the Internet Archive and 12 free libraries, with their terms built in
+**Title:** Show HN: shiphip – check whether your AI's sources are real
 
 **Text:**
-Ask an agent where "a truth universally acknowledged" first appears and shiphip finds Thomas Collier's *The body of divinity*, printed in 1674, 139 years before Pride and Prejudice, with the scan page and the passage. That's `quote_check`, one of five tools that each do a whole research job in one call: `quote_check`, `research_pack` (books, papers, TV clips and archived web pages on a topic, all cited), `site_history` (a website year by year), `rescue_links` (archived copies for the dead links in a README or article) and `find_book` (every free copy of a book across 12 libraries, and the best one to read).
+AI drafts come with quotes nobody said, DOIs that belong to another paper, and dead links. `check_sources` takes a draft and checks each one: it opens the cited page (or its archived copy) and looks for the quote, shows which words were changed, and looks papers and books up in Crossref, DataCite and Open Library, retractions included. What it can't check it calls unsure, never wrong.
+
+Ask an agent where "a truth universally acknowledged" first appears and shiphip finds Thomas Collier's *The body of divinity*, printed in 1674, 139 years before Pride and Prejudice, with the scan page and the passage. That's `quote_check`. Four more tools each do a whole research job in one call: `research_pack` (books, papers, TV clips and archived web pages on a topic, all cited), `site_history` (a website year by year), `rescue_links` (archived copies for the dead links in a README or article) and `find_book` (every free copy of a book across 12 libraries, and the best one to read).
 
 About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is an MCP server that only reads from the web. It scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
 
@@ -90,12 +92,13 @@ Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScr
 ### Reddit (r/mcp)
 **Title:** I built an Internet Archive MCP server that vets each day's new uploads for agents
 
-**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the five headline tools, and a question to the community: "What would you want an agent to do with the archive?"
+**Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the six headline tools, and a question to the community: "What would you want an agent to do with the archive?"
 
 ### X / LinkedIn
-Where did that quote first appear? Your AI agent can now check.
+Are your AI's sources real? Now it can check.
 
 shiphip is an open-source MCP server for the Internet Archive and 12 free libraries:
+• check_sources: every quote, link, paper and book in a draft, checked
 • quote_check: the earliest printing of a quote, with the page
 • research_pack: books, papers, TV clips and old web pages on a topic, all cited
 • site_history: any website, year by year

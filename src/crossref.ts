@@ -143,12 +143,16 @@ export class DataCite {
     }
   }
 
-  async search(title: string, limit = 5): Promise<PaperRecord[]> {
+  /** With a surname the search finds the paper itself, not the many titles that riff on it (checked live 2026-12-26). */
+  async search(title: string, surname = "", limit = 20): Promise<PaperRecord[]> {
+    const by = surname.replace(/[^\p{L}\p{N}]/gu, "");
     const words = title.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 250);
-    const url = this.client.url("api.datacite.org", "/dois", { query: `titles.title:"${words}"`, "page[size]": limit });
+    const url = this.client.url("api.datacite.org", "/dois", { query: `titles.title:"${words}"${by ? ` AND creators.name:${by}` : ""}`, "page[size]": limit });
     const r = await this.client.getJson<{ data?: unknown }>(url, { retries: 1, timeoutMs: 20_000 });
-    return list(r?.data)
+    const found = list(r?.data)
       .map(fromDataCite)
       .filter((w): w is PaperRecord => w !== null);
+    // Nobody by that name: search again by title, to say who did write it.
+    return found.length || !by ? found : this.search(title, "", limit);
   }
 }
