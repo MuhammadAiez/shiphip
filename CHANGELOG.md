@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (2026-12-26)
+
+- **Fixed: archived pages reported as not archived.** When the Wayback Machine is busy, its availability API answers "no snapshot" even for pages with thousands. `ia_wayback_check` and `rescue_links` now confirm that answer with the capture index, and say they couldn't confirm it if the index is unreachable too.
+- Releases publish through npm trusted publishing, so the repository holds no npm token.
+
 ## 1.7.0 (2026-12-26)
 
 - **Reading lists.** `reading_list_save` saves a book (from `library_search` or `find_book`), an archive.org item or an archived web page to a named list with your note, removes items, or deletes a list. `reading_list` shows your lists, one list's items, or exports a list as APA, MLA, BibTeX or Markdown. 23 tools.

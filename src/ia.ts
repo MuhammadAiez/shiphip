@@ -105,11 +105,16 @@ export class InternetArchive {
     return assessDeep(await this.metadata(identifier));
   }
 
+  /**
+   * The snapshot closest to a time. Under load the availability API answers "no snapshot" for
+   * pages that have thousands, so an empty answer is confirmed with the capture index (CDX).
+   * If the index can't be reached either, this throws: "unknown" must never read as "not archived".
+   */
   async waybackAvailable(lookupUrl: string, timestamp?: string) {
     const url = IAClient.buildUrl("archive.org", "/wayback/available", { url: lookupUrl, timestamp });
     const res = await this.client.getJson<{ archived_snapshots?: { closest?: Record<string, unknown> } }>(url);
     const c = res?.archived_snapshots?.closest;
-    if (!c) return { archived: false as const };
+    if (!c) return this.waybackFromIndex(lookupUrl, timestamp);
     const snapUrl = String(c.url ?? "");
     return {
       archived: c.available === true,
@@ -117,6 +122,19 @@ export class InternetArchive {
       status: cleanText(c.status, 5),
       snapshot_url: /^https?:\/\/web\.archive\.org\//.test(snapUrl) ? snapUrl.replace(/^http:/, "https:") : "",
     };
+  }
+
+  private async waybackFromIndex(lookupUrl: string, timestamp?: string) {
+    const newest = (to?: string) => this.cdx(lookupUrl, { to, limit: 1, matchType: "exact", onlyOk: true, collapseDigest: false });
+    let row: Awaited<ReturnType<InternetArchive["cdx"]>>[number] | undefined;
+    try {
+      row = (await newest(timestamp))[0] ?? (timestamp ? (await newest())[0] : undefined);
+    } catch (e) {
+      const why = e instanceof IAHttpError ? ` (${e.message})` : "";
+      throw new IAHttpError(`The Wayback Machine couldn't confirm whether this page is archived${why}. That is not a "no"; try again in a minute.`);
+    }
+    if (!row?.snapshot_url) return { archived: false as const };
+    return { archived: true, timestamp: row.timestamp, status: row.status, snapshot_url: row.snapshot_url };
   }
 
   async cdx(lookupUrl: string, opts: { from?: string; to?: string; limit: number; matchType: "exact" | "prefix" | "host" | "domain"; onlyOk: boolean; collapseDigest: boolean }) {
