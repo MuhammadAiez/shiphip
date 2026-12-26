@@ -107,7 +107,7 @@ Needs [Node.js](https://nodejs.org) 22.9 or newer. Every client below runs the s
 claude mcp add shiphip -- npx -y shiphip
 ```
 
-Or install the [plugin](plugin), which adds a `/shiphip:check-sources` command (use one or the other, not both):
+Or install the [plugin](plugin-full), which adds a `/shiphip:check-sources` command (use one or the other, not both):
 
 ```
 /plugin install shiphip --marketplace MuhammadAiez/shiphip
@@ -349,7 +349,8 @@ src/smoke.ts       live end-to-end check
 src/test/          offline tests with a fake archive.org
 deploy/            Windows, cron and systemd scheduling examples
 examples/          a minimal programmatic MCP client
-plugin/            the Claude plugin: the check-sources skill and the server, pinned to a published version
+plugin/            the plugin for Claude's directory: the check-sources skill alone, no server
+plugin-full/       the plugin this repository's marketplace installs: the same skill and the server, pinned to a published version
 ```
 
 See [ROADMAP.md](ROADMAP.md) for what's next and [CONTRIBUTING.md](CONTRIBUTING.md) to help.

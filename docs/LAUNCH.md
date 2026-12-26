@@ -48,14 +48,15 @@ The order matters: each step needs the one before it.
 7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the six headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
 8. **Record the demo** (30 seconds): paste a draft with one real quote, one changed word and one made-up paper, and ask "Are these sources real?" Then "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen). Put it at the top of the README.
 9. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
-10. **Submit the plugin to Claude's directory.** Open https://claude.ai/directory/manage (needs a paid plan), then Submit new → Plugin bundle:
+10. **Submit the skill-only plugin to Claude's directory.** Open https://claude.ai/directory/manage (needs a paid plan), then Submit new → Plugin bundle:
     - Repository `MuhammadAiez/shiphip`, plugin path `plugin`, branch left empty. Select Validate.
-    - Data handling: it stores no personal data on any server; it sends quotes, titles and links to the public services named in the README; logs stay on the user's computer until deleted; it isn't intended for people under 18.
-    - A person reviews plugins that install packages, so expect a wait.
+    - Data handling: the plugin has no server and stores nothing; Claude looks up quotes, titles and links at the public services named in the README; it isn't intended for people under 18.
 
-    After each npm release, raise the version in `plugin/.claude-plugin/plugin.json`, `plugin/.mcp.json` and `plugin/package.json`, then refresh the lockfile. `npm test` fails if they disagree:
+    The full plugin (`plugin-full`) can't go there: on 2026-12-26 validation refused local servers and lockfile installs from organizations that aren't Verified. It installs from this repository's own marketplace instead. To ask for Verified status, open Submissions → Help and appeals → Request verified (needs a paid plan and a proven domain; a person decides). If it is granted, the server can be added to `plugin`.
+
+    After each npm release, raise the version in `plugin-full/.claude-plugin/plugin.json`, `plugin-full/.mcp.json` and `plugin-full/package.json`, then refresh the lockfile. `npm test` fails if they disagree:
     ```bash
-    npm install --package-lock-only --ignore-scripts --prefix plugin
+    npm install --package-lock-only --ignore-scripts --prefix plugin-full
     ```
 
 ## Phase 3: announce (Tuesday 2027-01-12, 8 to 10 am US Eastern)

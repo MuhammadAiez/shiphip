@@ -1503,7 +1503,7 @@ test("check_sources: a slow source ends as unsure at the deadline; an empty draf
 });
 
 test("plugin: every file pins the same published version, and the lockfile only has hashed npm packages", () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../plugin");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../plugin-full");
   const read = (f: string) => JSON.parse(fs.readFileSync(path.join(root, f), "utf8"));
   const v = read(".claude-plugin/plugin.json").version as string;
   assert.match(v, /^\d+\.\d+\.\d+$/);
@@ -1517,4 +1517,15 @@ test("plugin: every file pins the same published version, and the lockfile only 
     assert.match(String(p.integrity), /^sha512-/, name);
     assert.ok(!p.hasInstallScript, `${name} runs an install script`);
   }
+});
+
+test("plugin: the directory edition is a skill and text only, and both editions share the same skill", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const files = (fs.readdirSync(path.join(root, "plugin"), { recursive: true, withFileTypes: true }) as fs.Dirent[]).filter((f) => f.isFile()).map((f) => f.name).sort();
+  // Claude's directory refuses servers, lockfiles and package.json from organizations that aren't Verified.
+  assert.deepEqual(files, ["LICENSE", "README.md", "SKILL.md", "icon.png", "plugin.json"]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "plugin/.claude-plugin/plugin.json"), "utf8"));
+  for (const key of ["mcpServers", "hooks", "lspServers", "commands", "dependencies"]) assert.equal(manifest[key], undefined, key);
+  const skill = (p: string) => fs.readFileSync(path.join(root, p, "skills/check-sources/SKILL.md"), "utf8");
+  assert.equal(skill("plugin"), skill("plugin-full"));
 });

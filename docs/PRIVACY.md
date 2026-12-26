@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-12-26. This covers the shiphip MCP server and the shiphip plugin for Claude.
+Last updated: 2026-12-26. This covers the shiphip MCP server and the shiphip plugins for Claude.
 
 **In short:** shiphip runs on your computer. Its maintainer receives nothing: there is no shiphip server, no account, no analytics and no tracking. To answer you, it looks things up on public services, and those services see the lookups.
 
@@ -23,7 +23,13 @@ shiphip contacts other services only when a tool is used, or when you run its da
 
 Don't use shiphip on text whose quotes, titles or links must stay private.
 
+## The skill-only plugin
+
+The plugin in Claude's directory contains instructions and no program. Claude does the lookups with its own web tools: titles, authors, DOIs and ISBNs at Crossref, DataCite and Open Library, links at the Wayback Machine and the linked sites, and quotes through Claude's web search. Those requests are made by Claude, under the policy of the Claude app you use. The plugin itself stores nothing.
+
 ## What is kept on your computer
+
+This applies to the server.
 
 Everything is in one folder; `npx shiphip where` prints it.
 

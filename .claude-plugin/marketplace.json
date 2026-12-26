@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "shiphip",
-      "source": "./plugin",
+      "source": "./plugin-full",
       "description": "Checks whether the quotes, links, papers and books in a draft are real. No API key needed."
     }
   ]
