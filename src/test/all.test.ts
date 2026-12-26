@@ -1457,16 +1457,21 @@ test("MCP: check_sources checks links, papers and books", async () => {
     { title: "Pride and Prejudice", author: "Jane Austen", year: 1995 },
     { isbn: "978-0-14-143951-9" },
     { url: "https://doi.org/10.5555/real.1" },
+    { title: "Attention is all you need", author: "Vaswani et al.", year: 2017 },
+    { title: "Attention is all you need", author: "Vaswani", year: 1995 },
+    { doi: "10.48550/arXiv.1706.03762", author: "Hinton" },
+    { doi: "10.31234/other-agency-arxiv", title: "Some study" },
   ]);
   assert.deepEqual(
     d.results.map((r: any) => r.verdict),
-    ["needs_fixing", "not_found", "needs_fixing", "verified", "needs_fixing", "not_found", "unsure", "needs_fixing", "verified", "not_found", "needs_fixing", "verified", "needs_fixing", "verified"],
+    ["needs_fixing", "not_found", "needs_fixing", "verified", "needs_fixing", "not_found", "verified", "needs_fixing", "verified", "not_found", "needs_fixing", "verified", "needs_fixing", "verified", "verified", "unsure", "needs_fixing", "unsure"],
     JSON.stringify(d.results.map((r: any) => r.why), null, 1),
   );
   assert.match(d.results[0].why, /cite the archived copy/);
   assert.match(d.results[2].why, /lookup failed/);
   assert.match(d.results[4].why, /different work.*authors are Jones, Ann/);
   assert.match(d.results[7].why, /retracted/);
+  assert.match(d.results[10].why, /not Charles Dickens/, "a record without authors doesn't confirm a wrong author");
   assert.match(d.results[3].work.citation, /^Jones, A\. \(2019\)\. Tides of the northern sea/);
 });
 

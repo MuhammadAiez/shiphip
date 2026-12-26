@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { loadConfig, VERSION, TOOL_NAME, type Config, type MediaType } from "./config.js";
 import { IAClient, IAHttpError, type FetchLike } from "./http.js";
-import { Crossref } from "./crossref.js";
+import { Crossref, DataCite } from "./crossref.js";
 import { checkSources, MAX_CLAIMS } from "./sources.js";
 import { InternetArchive } from "./ia.js";
 import { Store } from "./store.js";
@@ -89,6 +89,7 @@ export interface ServerContext {
   links: LinkFetcher;
   lists: ListStore;
   crossref: Crossref;
+  datacite: DataCite;
 }
 
 export function createContext(cfg: Config, deps: { fetchImpl?: FetchLike; links?: LinkFetcher } = {}): ServerContext {
@@ -103,6 +104,7 @@ export function createContext(cfg: Config, deps: { fetchImpl?: FetchLike; links?
     links: deps.links ?? new SafeLinkFetcher(cfg.userAgent),
     lists: new ListStore(cfg.dataDir),
     crossref: new Crossref(cfg, deps.fetchImpl),
+    datacite: new DataCite(cfg, deps.fetchImpl),
   };
 }
 
@@ -135,7 +137,7 @@ const INSTRUCTIONS = [
 
 /** Build an MCP server on a shared context. Cheap enough to call once per HTTP request. */
 export function buildServer(ctx: ServerContext): McpServer {
-  const { cfg, client, ia, store, budget, library, links, lists, crossref } = ctx;
+  const { cfg, client, ia, store, budget, library, links, lists, crossref, datacite } = ctx;
   const server = new McpServer({ name: TOOL_NAME, version: VERSION, title: "shiphip: Internet Archive for agents" }, { instructions: INSTRUCTIONS });
 
   const run = (tool: string, fn: (args: any) => Promise<unknown>) => async (args: unknown): Promise<ToolResult> => {
@@ -205,7 +207,7 @@ export function buildServer(ctx: ServerContext): McpServer {
     },
     run("check_sources", async (a) => {
       if (!a.text && !a.claims.length) throw new IAHttpError("Give text (a draft) or claims (references to check)");
-      return untrustedEnvelope("the cited pages, the Wayback Machine, archive.org, Crossref, Open Library and Wikisource", await checkSources({ ia, library, crossref, links }, { text: a.text, claims: a.claims }));
+      return untrustedEnvelope("the cited pages, the Wayback Machine, archive.org, Crossref, DataCite, Open Library and Wikisource", await checkSources({ ia, library, crossref, datacite, links }, { text: a.text, claims: a.claims }));
     }),
   );
 

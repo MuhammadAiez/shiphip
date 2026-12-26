@@ -416,8 +416,18 @@ export function moreLibraries(u: URL, init: RequestInit): Response | null {
 
 const CROSSREF_WORKS = [
   { DOI: "10.5555/real.1", title: ["Tides of the northern sea"], author: [{ family: "Jones", given: "Ann" }], issued: { "date-parts": [[2019, 4]] }, "container-title": ["Journal of Tides"], type: "journal-article" },
+  // Seen live on 2026-12-26: a record with no authors, and a much later copy of a famous preprint.
+  { DOI: "10.5555/noauthor.1", title: ["Pride and Prejudice"], issued: { "date-parts": [[2005]] }, type: "other" },
+  { DOI: "10.5555/copy.1", title: ["Attention Is All You Need"], author: [{ family: "Vaswani", given: "Ashish" }], issued: { "date-parts": [[2025]] }, type: "posted-content" },
   { DOI: "10.5555/retracted.1", title: ["Miracle cure"], author: [{ family: "Quack", given: "Q." }], issued: { "date-parts": [[1998]] }, type: "journal-article", "updated-by": [{ type: "retraction", DOI: "10.5555/notice" }] },
 ];
+
+function datacite(u: URL): Response {
+  const rec = { id: "10.48550/arxiv.1706.03762", attributes: { doi: "10.48550/arxiv.1706.03762", titles: [{ title: "Attention Is All You Need" }], creators: [{ name: "Vaswani, Ashish" }, { name: "Shazeer, Noam" }], publicationYear: 2017, publisher: "arXiv", types: { resourceTypeGeneral: "Preprint" } } };
+  const send = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "content-type": "application/vnd.api+json" } });
+  if (u.pathname === "/dois") return send([rec]);
+  return decodeURIComponent(u.pathname) === `/dois/${rec.id}` ? send(rec) : new Response("{}", { status: 404 });
+}
 
 function crossref(u: URL): Response {
   const send = (message: unknown) => new Response(JSON.stringify({ status: "ok", message }), { status: 200, headers: { "content-type": "application/json" } });
@@ -444,6 +454,7 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
 
     const u = new URL(url);
     if (u.hostname === "api.crossref.org") return crossref(u);
+    if (u.hostname === "api.datacite.org") return datacite(u);
     const more = moreLibraries(u, init);
     if (more) return more;
     if (u.hostname === "archive.org" && u.pathname.startsWith("/download/")) {

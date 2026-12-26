@@ -65,7 +65,7 @@ Then ask:
 
 | Tool | What it does | Network |
 |---|---|---|
-| `check_sources` | Checks a draft's quotes against the page or book they cite, its links, and its papers and books (title, author, year, retractions). Up to 20 a call. What it can't check is `unsure`, never wrong | the cited pages (fenced, see Security), archive.org, crossref.org, openlibrary.org, wikisource.org, doi.org |
+| `check_sources` | Checks a draft's quotes against the page or book they cite, its links, and its papers and books (title, author, year, retractions). Up to 20 a call. What it can't check is `unsure`, never wrong | the cited pages (fenced, see Security), archive.org, crossref.org, datacite.org, openlibrary.org, wikisource.org, doi.org |
 | `quote_check` | Earliest printing of a quote in archive.org's full text (oldest first), Wikisource and Google Books (key), with passages, scan pages and citations. Says plainly it is the earliest match found, not proof of origin | archive.org, wikisource.org |
 | `research_pack` | Books, papers, TV clips and archived web pages on a topic, all cited | the libraries, archive.org |
 | `site_history` | A website year by year: first capture of each year, which years changed, titles and headlines for a few years | web.archive.org |
@@ -332,7 +332,7 @@ src/power.ts       five headline tools: quote_check, research_pack, site_history
 src/lists.ts       reading lists: safe names, capped sizes, atomic files, exports
 src/sources.ts     check_sources: finds the claims in a draft and checks each one
 src/textmatch.ts   finds a quote in a text and says how it differs
-src/crossref.ts    Crossref client: papers, DOIs, retractions
+src/crossref.ts    Crossref and DataCite clients: papers, preprints, DOIs, retractions
 src/linkcheck.ts   fenced link checker for rescue_links and check_sources (address checks, pinned DNS, redirects, limits)
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning

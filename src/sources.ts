@@ -1,10 +1,10 @@
 /**
  * check_sources: are the quotes, links, papers and books in a draft real? Each claim is checked
- * against the source it names: the page (or its archived copy), a scan of the book, Crossref
- * and Open Library. "Couldn't check" is always reported as unsure, never as wrong.
+ * against the source it names: the page (or its archived copy), a scan of the book, Crossref,
+ * DataCite and Open Library. "Couldn't check" is always reported as unsure, never as wrong.
  */
 import { formatCitation } from "./cite.js";
-import { type Crossref, type CrossrefWork, normalizeDoi } from "./crossref.js";
+import { type Crossref, type DataCite, normalizeDoi, type PaperRecord } from "./crossref.js";
 import { IAHttpError } from "./http.js";
 import { doiToIdentifier, type InternetArchive, type Paper } from "./ia.js";
 import type { Library, LibraryResult } from "./library/index.js";
@@ -156,6 +156,7 @@ export interface SourceDeps {
   ia: InternetArchive;
   library: Library;
   crossref: Crossref;
+  datacite: DataCite;
   links: LinkFetcher;
 }
 
@@ -352,42 +353,52 @@ class SourceChecker {
   // ---- a paper or a book ----
 
   private async work(c: SourceClaim): Promise<Part> {
-    if (c.doi) return this.byDoi(c).catch((e: unknown): Part => ({ verdict: "unsure", why: `Crossref couldn't be reached: ${errMsg(e)}` }));
+    if (c.doi) return this.byDoi(c).catch((e: unknown): Part => ({ verdict: "unsure", why: `the DOI registries couldn't be reached: ${errMsg(e)}` }));
     if (c.isbn) return this.byIsbn(c).catch((e: unknown): Part => ({ verdict: "unsure", why: `Open Library couldn't be reached: ${errMsg(e)}` }));
     return this.byTitle(c);
   }
 
-  private paperPart(w: CrossrefWork, c: SourceClaim, named: string): Part {
+  /** byDoi: the record is certainly the one cited, so a mismatch is the reference's mistake. */
+  private paperPart(w: PaperRecord, c: SourceClaim, byDoi: boolean): Part {
     const data = {
       title: w.title,
       authors: w.authors.slice(0, 6),
       year: w.year,
       journal: w.journal || undefined,
+      registry: w.registry,
       doi: w.doi,
       url: w.url,
-      citation: formatCitation({ title: w.title, authors: w.authors.slice(0, 6), year: w.year, publisher: w.journal || undefined, site: w.journal || "Crossref", url: w.url, kind: "book", license: "see the publisher's page" }, new Date()).apa,
+      citation: formatCitation({ title: w.title, authors: w.authors.slice(0, 6), year: w.year, publisher: w.journal || undefined, site: w.journal || w.registry, url: w.url, kind: "book", license: "see the publisher's page" }, new Date()).apa,
       injection_flags: w.injection_flags.length ? w.injection_flags : undefined,
     };
     const wrong: string[] = [];
     if (w.retracted) wrong.push("it has been retracted or withdrawn");
-    if (c.title && titleSimilarity(c.title, w.title) < 0.75) wrong.push(`${named} belongs to a different work, "${w.title}"`);
+    if (c.title && titleSimilarity(c.title, w.title) < 0.75) wrong.push(`this DOI belongs to a different work, "${w.title}"`);
     if (c.author && w.authors.length && !wroteIt(c.author, w.authors)) wrong.push(`its authors are ${w.authors.slice(0, 3).join("; ")}, not ${c.author}`);
-    if (c.year && w.year && Math.abs(c.year - w.year) > 1) wrong.push(`it was published in ${w.year}, not ${c.year}`);
+    const yearOff = !!c.year && !!w.year && Math.abs(c.year - w.year) > 1;
+    if (yearOff && byDoi) wrong.push(`it was published in ${w.year}, not ${c.year}`);
     if (wrong.length) return { verdict: "needs_fixing", why: `the work exists, but ${wrong.join(", and ")}`, data };
-    return { verdict: "verified", why: `the work is registered with Crossref${c.title || c.author || c.year ? " and matches the reference" : ""}`, data };
+    // Found by title only, another year may mean another version (a preprint, a reprint, a copy).
+    if (yearOff) return { verdict: "unsure", why: `the work exists, but the record found is from ${w.year}, not ${c.year}; it may be another version, so check the year`, data };
+    if (c.author && !w.authors.length) return { verdict: byDoi ? "verified" : "unsure", why: `the work is registered with ${w.registry}, but its record lists no authors, so ${c.author} couldn't be confirmed`, data };
+    return { verdict: "verified", why: `the work is registered with ${w.registry}${c.title || c.author || c.year ? " and matches the reference" : ""}`, data };
   }
 
   private async byDoi(c: SourceClaim): Promise<Part> {
     const doi = normalizeDoi(c.doi!);
     if (!doi) return { verdict: "needs_fixing", why: "that isn't a valid DOI (they look like 10.1234/abc)" };
-    const w = await this.d.crossref.byDoi(doi);
-    if (w) return this.paperPart(w, c, "this DOI");
-    // arXiv, Zenodo and others register DOIs with other agencies; doi.org knows them all.
+    // arXiv DOIs are always DataCite's; most others are Crossref's.
+    const registries = doi.startsWith("10.48550/") ? [this.d.datacite, this.d.crossref] : [this.d.crossref, this.d.datacite];
+    for (const reg of registries) {
+      const w = await reg.byDoi(doi);
+      if (w) return this.paperPart(w, c, true);
+    }
+    // A few smaller agencies register DOIs too; doi.org knows them all.
     const h = await this.d.links.check(`https://doi.org/api/handles/${encodeURI(doi)}`);
     if (h.status === "dead" && h.http_status === 404) return { verdict: "not_found", why: "no such DOI is registered", data: { doi } };
-    if (h.status !== "ok") return { verdict: "unsure", why: "Crossref has no record of this DOI, and doi.org couldn't be asked", data: { doi } };
+    if (h.status !== "ok") return { verdict: "unsure", why: "Crossref and DataCite have no record of this DOI, and doi.org couldn't be asked", data: { doi } };
     const url = `https://doi.org/${doi}`;
-    if (c.title || c.author || c.year) return { verdict: "unsure", why: "the DOI is real but registered outside Crossref, so its title and authors couldn't be compared; open it to check", data: { doi, url } };
+    if (c.title || c.author || c.year) return { verdict: "unsure", why: "the DOI is real but registered with another agency, so its title and authors couldn't be compared; open it to check", data: { doi, url } };
     return { verdict: "verified", why: "the DOI is registered", data: { doi, url } };
   }
 
@@ -405,12 +416,13 @@ class SourceChecker {
 
   private async byTitle(c: SourceClaim): Promise<Part> {
     const title = c.title!;
-    const [papers, books] = await Promise.allSettled([this.d.crossref.search(`${title}${c.author ? ` ${c.author}` : ""}`), this.d.library.openLibrarySearch(title, 8)]);
+    const [cr, dc, books] = await Promise.allSettled([this.d.crossref.search(`${title}${c.author ? ` ${c.author}` : ""}`), this.d.datacite.search(title), this.d.library.openLibrarySearch(title, 8)]);
     const options: { score: number; part: Part }[] = [];
-    if (papers.status === "fulfilled") {
+    for (const papers of [cr, dc]) {
+      if (papers.status !== "fulfilled") continue;
       for (const w of papers.value) {
         const s = titleSimilarity(title, w.title);
-        if (s >= SAME_TITLE) options.push({ score: s, part: this.paperPart(w, c, "this title") });
+        if (s >= SAME_TITLE) options.push({ score: s, part: this.paperPart(w, c, false) });
       }
     }
     if (books.status === "fulfilled") {
@@ -419,20 +431,24 @@ class SourceChecker {
         if (s >= SAME_TITLE) options.push({ score: s, part: bookPart(b, c) });
       }
     }
-    options.sort((a, b) => Number(b.part.verdict === "verified") - Number(a.part.verdict === "verified") || b.score - a.score);
+    // A record that fits beats one that names other authors, and that beats one with too little to compare.
+    const rank = (p: Part) => (p.verdict === "verified" ? 0 : p.verdict === "unsure" && (p.data?.authors as unknown[] | undefined)?.length ? 1 : p.verdict === "needs_fixing" ? 2 : 3);
+    const down = [cr.status === "rejected" && "Crossref", dc.status === "rejected" && "DataCite", books.status === "rejected" && "Open Library"].filter(Boolean);
+    options.sort((a, b) => rank(a.part) - rank(b.part) || b.score - a.score);
     const best = options[0]?.part;
     if (best) {
       const doi = best.data?.doi;
-      if (best.verdict === "verified" && typeof doi === "string") {
+      if (best.verdict === "verified" && typeof doi === "string" && best.data?.registry === "Crossref") {
         // The search result doesn't say whether a paper was retracted; its full record does.
         const full = await this.d.crossref.byDoi(doi).catch(() => null);
-        if (full?.retracted) return this.paperPart(full, c, "this title");
+        if (full?.retracted) return this.paperPart(full, c, false);
       }
+      // Another work shares the title; the one cited may be in a catalog that didn't answer.
+      if (best.verdict === "needs_fixing" && down.length) return { ...best, verdict: "unsure", why: `${best.why} (${down.join(" and ")} couldn't be reached, and may have the right one)` };
       return best;
     }
-    const down = [papers.status === "rejected" && "Crossref", books.status === "rejected" && "Open Library"].filter(Boolean);
     if (down.length) return { verdict: "unsure", why: `no match yet, but ${down.join(" and ")} couldn't be reached` };
-    return { verdict: "not_found", why: "neither Crossref (papers) nor Open Library (books) has a work with this title; news and web articles aren't in them, so give a link for those" };
+    return { verdict: "not_found", why: "none of Crossref and DataCite (papers) and Open Library (books) has a work with this title; news and web articles aren't in them, so give a link for those" };
   }
 
   // ---- a quote with no link ----
@@ -517,6 +533,7 @@ class SourceChecker {
 function bookPart(b: LibraryResult, c: SourceClaim): Part {
   const data = { title: b.title, authors: b.authors, first_published: b.year, url: b.page_url, injection_flags: b.injection_flags.length ? b.injection_flags : undefined };
   if (c.author && b.authors.length && !wroteIt(c.author, b.authors)) return { verdict: "needs_fixing", why: `a book with this title exists, but by ${b.authors.slice(0, 3).join("; ")}, not ${c.author}`, data };
+  if (c.author && !b.authors.length) return { verdict: "unsure", why: `Open Library has a book with this title, but lists no author, so ${c.author} couldn't be confirmed`, data };
   // Any later year can be a new edition; an earlier one is impossible.
   if (c.year && b.year && c.year < b.year - 1) return { verdict: "needs_fixing", why: `the book exists, but was first published in ${b.year}, after the year you give (${c.year})`, data };
   return { verdict: "verified", why: "Open Library has this book", data };
