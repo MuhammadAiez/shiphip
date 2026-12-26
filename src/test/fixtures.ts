@@ -414,6 +414,19 @@ export function moreLibraries(u: URL, init: RequestInit): Response | null {
   return null;
 }
 
+const CROSSREF_WORKS = [
+  { DOI: "10.5555/real.1", title: ["Tides of the northern sea"], author: [{ family: "Jones", given: "Ann" }], issued: { "date-parts": [[2019, 4]] }, "container-title": ["Journal of Tides"], type: "journal-article" },
+  { DOI: "10.5555/retracted.1", title: ["Miracle cure"], author: [{ family: "Quack", given: "Q." }], issued: { "date-parts": [[1998]] }, type: "journal-article", "updated-by": [{ type: "retraction", DOI: "10.5555/notice" }] },
+];
+
+function crossref(u: URL): Response {
+  const send = (message: unknown) => new Response(JSON.stringify({ status: "ok", message }), { status: 200, headers: { "content-type": "application/json" } });
+  // The real search always returns its nearest matches, however far off.
+  if (u.pathname === "/works") return send({ items: CROSSREF_WORKS });
+  const w = CROSSREF_WORKS.find((x) => x.DOI === decodeURIComponent(u.pathname.slice("/works/".length)));
+  return w ? send(w) : new Response("Resource not found.", { status: 404 });
+}
+
 export function makeFakeFetch(opts: FakeOptions = {}) {
   const calls: string[] = [];
   let n = 0;
@@ -430,6 +443,7 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
     if (opts.hugeBody) return new Response("x".repeat(200_000), { status: 200 });
 
     const u = new URL(url);
+    if (u.hostname === "api.crossref.org") return crossref(u);
     const more = moreLibraries(u, init);
     if (more) return more;
     if (u.hostname === "archive.org" && u.pathname.startsWith("/download/")) {

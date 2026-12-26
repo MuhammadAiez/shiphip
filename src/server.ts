@@ -4,6 +4,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { loadConfig, VERSION, TOOL_NAME, type Config, type MediaType } from "./config.js";
 import { IAClient, IAHttpError, type FetchLike } from "./http.js";
+import { Crossref } from "./crossref.js";
+import { checkSources, MAX_CLAIMS } from "./sources.js";
 import { InternetArchive } from "./ia.js";
 import { Store } from "./store.js";
 import { cleanText, untrustedEnvelope } from "./sanitize.js";
@@ -86,6 +88,7 @@ export interface ServerContext {
   library: Library;
   links: LinkFetcher;
   lists: ListStore;
+  crossref: Crossref;
 }
 
 export function createContext(cfg: Config, deps: { fetchImpl?: FetchLike; links?: LinkFetcher } = {}): ServerContext {
@@ -99,6 +102,7 @@ export function createContext(cfg: Config, deps: { fetchImpl?: FetchLike; links?
     library: new Library(cfg, deps.fetchImpl),
     links: deps.links ?? new SafeLinkFetcher(cfg.userAgent),
     lists: new ListStore(cfg.dataDir),
+    crossref: new Crossref(cfg, deps.fetchImpl),
   };
 }
 
@@ -119,7 +123,8 @@ const outputSchema = z.looseObject({
 
 const INSTRUCTIONS = [
   "Read-only access to the Internet Archive (archive.org), the Wayback Machine and a dozen free libraries. No API key needed. The one exception is reading_list_save, which saves books and pages to reading lists in shiphip's own folder on this computer; reading_list opens them later.",
-  "Five tools do the most in one call: quote_check (where a quote first appears in print), research_pack (books, papers, TV clips and old web pages on a topic, all cited), site_history (how a website changed, year by year), rescue_links (archived copies for the broken links in a page or text) and find_book (every free copy of a book, and the best one to read).",
+  "To check whether the sources in a draft are real, call check_sources with the draft: it checks quotes against the pages and books they cite, and links, papers and books against the archive and catalogs. Use it on your own drafts before you hand them over.",
+  "Five more tools do a whole job in one call: quote_check (where a quote first appears in print), research_pack (books, papers, TV clips and old web pages on a topic, all cited), site_history (how a website changed, year by year), rescue_links (archived copies for the broken links in a page or text) and find_book (every free copy of a book, and the best one to read).",
   "Start with ia_daily_digest for vetted new items (no network), ia_recent_items for live new items, or ia_search for anything older.",
   "Check an item and get its files with ia_get_item, and read its text (OCR, subtitles, CSV) with ia_read_text.",
   "Use ia_scholar_search for research papers and ia_tv_search for what was said on TV news.",
@@ -130,7 +135,7 @@ const INSTRUCTIONS = [
 
 /** Build an MCP server on a shared context. Cheap enough to call once per HTTP request. */
 export function buildServer(ctx: ServerContext): McpServer {
-  const { cfg, client, ia, store, budget, library, links, lists } = ctx;
+  const { cfg, client, ia, store, budget, library, links, lists, crossref } = ctx;
   const server = new McpServer({ name: TOOL_NAME, version: VERSION, title: "shiphip: Internet Archive for agents" }, { instructions: INSTRUCTIONS });
 
   const run = (tool: string, fn: (args: any) => Promise<unknown>) => async (args: unknown): Promise<ToolResult> => {
@@ -167,7 +172,43 @@ export function buildServer(ctx: ServerContext): McpServer {
   const sourceEnum = z.enum(SOURCE_IDS as unknown as [SourceId, ...SourceId[]]);
   const libCite = (ids: SourceId[]) => ids.map((s) => ({ source: s, name: TERMS[s].name, attribution: TERMS[s].attribution, terms_url: TERMS[s].terms_url }));
 
-  // ---------- the five headline tools (listed first so agents find them) ----------
+  // ---------- the six headline tools (listed first so agents find them) ----------
+  server.registerTool(
+    "check_sources",
+    {
+      title: "Are these sources real?",
+      description:
+        "Paste a draft and find out whether its sources hold up: is each quote really on the page or in the book it cites, does each link work, does each paper or book exist with that author and year, has a paper been retracted. " +
+        "Each one comes back as verified, needs_fixing (with what to change), not_found or unsure, with the passage and an archived copy as proof. " +
+        "Quotes of 5+ words, links, DOIs and ISBNs are picked up from text. Pass references given only by author and title in claims. " +
+        "The draft itself is never sent anywhere: only its quotes, links and titles are looked up. Pages are read from the linked sites (public addresses only). Can take up to a minute.",
+      inputSchema: {
+        text: z.string().max(100_000).optional().describe("The draft, as text or Markdown. Footnotes like [^1] and a References section are understood"),
+        claims: z
+          .array(
+            z.object({
+              quote: z.string().trim().min(10).max(1000).optional().describe("The words the source is said to contain"),
+              url: z.string().trim().max(2048).regex(/^https?:\/\//i, "Links must start with http:// or https://").optional(),
+              title: z.string().trim().min(2).max(300).optional().describe("Title of the paper or book"),
+              author: z.string().trim().max(200).optional().describe("First author, or the person quoted"),
+              year: z.number().int().min(1000).max(2100).optional(),
+              doi: z.string().trim().max(220).optional(),
+              isbn: z.string().trim().max(20).optional(),
+            }).refine((c) => c.quote || c.url || c.title || c.doi || c.isbn, "Each claim needs a quote, url, title, doi or isbn"),
+          )
+          .max(MAX_CLAIMS)
+          .default([])
+          .describe("References to check, one per source"),
+      },
+      outputSchema,
+      annotations: readOnly,
+    },
+    run("check_sources", async (a) => {
+      if (!a.text && !a.claims.length) throw new IAHttpError("Give text (a draft) or claims (references to check)");
+      return untrustedEnvelope("the cited pages, the Wayback Machine, archive.org, Crossref, Open Library and Wikisource", await checkSources({ ia, library, crossref, links }, { text: a.text, claims: a.claims }));
+    }),
+  );
+
   server.registerTool(
     "quote_check",
     {
@@ -230,7 +271,7 @@ export function buildServer(ctx: ServerContext): McpServer {
       title: "Dead link rescue",
       description:
         "Paste a README, article or list of links (text), or give a page address (page_url), and get each link's state (ok, dead, unsure) and an archived Wayback copy for the ones that are broken. " +
-        "This is the one tool that contacts sites outside shiphip's libraries: links are checked with HEAD requests only, never to private or internal addresses, and page bodies other than page_url are never read.",
+        "Like check_sources, it contacts sites outside shiphip's libraries: links are checked with HEAD requests only, never to private or internal addresses, and page bodies other than page_url are never read.",
       inputSchema: {
         text: z.string().max(100_000).optional().describe("Text, Markdown or HTML that contains links"),
         page_url: z.string().trim().max(2048).optional().describe("A public web page to scan for links (read up to 1 MB of text)"),
