@@ -455,6 +455,25 @@ class SourceChecker {
 
   private async print(c: SourceClaim): Promise<Part> {
     const quote = c.quote!;
+    // Search the longest unbroken part of the quote.
+    const part = quoteSegments(normalizeQuote(quote)).sort((a, b) => b.length - a.length)[0] ?? "";
+    const phrase = part.length > 180 ? part.slice(0, 180).replace(/\s+\S*$/, "") : part;
+    const named = (m: { title: string; authors: string[] }) => (c.title ? titleSimilarity(c.title, m.title) >= SAME_TITLE : !!c.author) && (!c.author || (c.title && !m.authors.length) || wroteIt(c.author, m.authors));
+    const hasSource = !!(c.title || c.author || c.doi || c.isbn);
+    const found = (title: string, year: number | null, url: string, passage: string, citation: string | undefined, isNamed: boolean): Part => {
+      const data = { found_in: url, title, year, passage: passage || undefined, citation };
+      if (isNamed) return { verdict: "verified", why: `the quote is in ${title}`, data };
+      return { verdict: "needs_fixing", why: `the quote is real but the draft names no source; it appears in ${title}${year ? ` (${year})` : ""}. Use quote_check for its earliest printing`, data };
+    };
+
+    // Wikisource first: it answers in a second or two, and its texts are proofread.
+    const ws = await this.d.library.wikisourceSearch(`"${phrase}"`, 5, "en").catch(() => null);
+    // A search hit is only a lead: read the page and look for the words.
+    for (const w of (ws?.results ?? []).filter((x) => named(x) || !hasSource).slice(0, 2)) {
+      const f = await this.d.library.readText("wikisource", w.id, 0, MAX_BOOK_BYTES).then((t) => findQuote(t.text, quote)).catch(() => null);
+      if (f?.match === "exact") return found(w.title, w.year, w.page_url, f.passage, undefined, named(w));
+    }
+
     let near: Part | null = null;
     const missed: string[] = [];
     for (const id of await this.scansOf(c)) {
@@ -469,25 +488,7 @@ class SourceChecker {
     }
     if (near) return near;
 
-    // Search the longest unbroken part of the quote.
-    const part = quoteSegments(normalizeQuote(quote)).sort((a, b) => b.length - a.length)[0] ?? "";
-    const phrase = part.length > 180 ? part.slice(0, 180).replace(/\s+\S*$/, "") : part;
     if (phrase.split(" ").length < 3) return { verdict: "unsure", why: "the quote is too short to search for without a source" };
-    const named = (m: { title: string; authors: string[] }) => (c.title ? titleSimilarity(c.title, m.title) >= SAME_TITLE : !!c.author) && (!c.author || (c.title && !m.authors.length) || wroteIt(c.author, m.authors));
-    const hasSource = !!(c.title || c.author || c.doi || c.isbn);
-    const found = (title: string, year: number | null, url: string, passage: string, citation: string | undefined, isNamed: boolean): Part => {
-      const data = { found_in: url, title, year, passage: passage || undefined, citation };
-      if (isNamed) return { verdict: "verified", why: `the quote is in ${title}`, data };
-      return { verdict: "needs_fixing", why: `the quote is real but the draft names no source; it appears in ${title}${year ? ` (${year})` : ""}. Use quote_check for its earliest printing`, data };
-    };
-
-    const ws = await this.d.library.wikisourceSearch(`"${phrase}"`, 5, "en").catch(() => null);
-    // A search hit is only a lead: read the page and look for the words.
-    for (const w of (ws?.results ?? []).filter((x) => named(x) || !hasSource).slice(0, 2)) {
-      const f = await this.d.library.readText("wikisource", w.id, 0, MAX_BOOK_BYTES).then((t) => findQuote(t.text, quote)).catch(() => null);
-      if (f?.match === "exact") return found(w.title, w.year, w.page_url, f.passage, undefined, named(w));
-    }
-
     if (this.fulltextRuns >= MAX_FULLTEXT) return { verdict: "unsure", why: `not searched yet: one call runs at most ${MAX_FULLTEXT} full-text searches, so check this quote in another call` };
     this.fulltextRuns++;
     const run = this.fulltextQueue.then(() => this.d.ia.quoteSearch(phrase, { limit: 5 }));
