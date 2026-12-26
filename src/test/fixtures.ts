@@ -584,6 +584,8 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
       return json({ responseHeader: { status: 0 }, response: { numFound: 5786, start: 0, docs: [{ identifier: "arxiv-1609.08515", title: "Weakening and Shifting of the Saharan Shallow Meridional Circulation", mediatype: "texts", collection: ["arxiv", "journals"], creator: "A. Author", date: "2016-09-27" }] } });
     }
     if (u.pathname === "/wayback/available") {
+      // Seen live on 2026-12-26: under load the API says "no snapshot" for heavily archived pages.
+      if (/empty-answer|never-archived|index-down/.test(u.searchParams.get("url") ?? "")) return json({ url: u.searchParams.get("url"), archived_snapshots: {} });
       return json({
         url: u.searchParams.get("url"),
         archived_snapshots: {
@@ -601,6 +603,8 @@ export function makeFakeFetch(opts: FakeOptions = {}) {
       ]);
     }
     if (u.pathname === "/cdx/search/cdx") {
+      if ((u.searchParams.get("url") ?? "").includes("never-archived")) return json([]);
+      if ((u.searchParams.get("url") ?? "").includes("index-down")) return new Response("busy", { status: 503 });
       return json([
         ["timestamp", "original", "mimetype", "statuscode", "digest", "length"],
         ["20240101000000", "https://example.com/", "text/html", "200", "AAA", "1200"],

@@ -14,7 +14,7 @@ archive.org's APIs. **Done** items shipped in v1.1.0.
 | Main-module check compared paths exactly | Windows drive-letter casing could stop the server from starting | **Done:** case-insensitive on Windows, CLI entry needs no check |
 | No output schemas | Clients that read `structuredContent` (2025-06-18 spec onward) had to parse text | **Done:** every tool declares an output schema and returns structured content |
 | Only tools | Prompts appear as slash commands; resource templates let clients attach items | **Done:** 3 prompts, `ia://digest/{date}` and `ia://item/{identifier}` |
-| Untested on Windows | Zing and many users run Windows | **Done:** CI runs Ubuntu (Node 22, 24) and Windows (Node 22), plus a tarball install test |
+| Untested on Windows | Many users run Windows | **Done:** CI runs Ubuntu (Node 22, 24) and Windows (Node 22), plus a tarball install test |
 | MCP 2026-07-28 stateless protocol | New clients will speak it; the SDK doesn't yet | Next: adopt when the TypeScript SDK ships it. The HTTP transport is already stateless, so the change should be small |
 
 ## 2. Efficiency

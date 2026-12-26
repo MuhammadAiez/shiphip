@@ -592,7 +592,7 @@ export function buildServer(ctx: ServerContext): McpServer {
     {
       title: "Is this web page archived?",
       description:
-        "Asks the Wayback Machine for the snapshot of a URL closest to a time (default: newest). The URL is only sent to archive.org as a lookup; it is never fetched by this server.",
+        "Asks the Wayback Machine for the snapshot of a URL closest to a time (default: newest). A not-archived answer is confirmed with the capture index first; if that can't be reached the tool returns an error, which means unknown, not unarchived. The URL is only sent to archive.org as a lookup; it is never fetched by this server.",
       inputSchema: {
         url: lookupUrlSchema.describe("Public http(s) URL or domain"),
         timestamp: waybackTimestampSchema.optional().describe("YYYYMMDDhhmmss, 1-14 digits"),

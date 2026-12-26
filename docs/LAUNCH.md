@@ -2,24 +2,66 @@
 
 Everything here is prepared but **not done**. Each step makes something public, so it waits for the owner's go-ahead.
 
-## Checklist, in order
+## Where shiphip runs, and why
 
-1. **Live check is green.** The "Live smoke test" workflow on GitHub Actions passes against the real archive.org.
-2. **Make the repository public.** GitHub → Settings → General → Danger zone → Change visibility. Then add a description ("Read-only Internet Archive MCP server for AI agents") and topics: `mcp`, `mcp-server`, `internet-archive`, `wayback-machine`, `ai-agents`, `model-context-protocol`.
-3. **Turn on private vulnerability reporting.** Settings → Code security → Private vulnerability reporting (SECURITY.md points there).
-4. **Publish to npm.**
-   - Create an npm account and an automation token; add it as the repository secret `NPM_TOKEN`.
-   - Create a GitHub release with tag `v1.7.0`. The "Release to npm" workflow tests, checks versions and publishes with provenance.
-   - Check `npx -y shiphip --version` prints `1.7.0`.
-5. **List in the official MCP Registry** (needs step 4 first):
+**On each user's own computer, started by `npx -y shiphip`. npm is the deployment.** Don't host a public server for the launch:
+
+- The Wayback Machine limits page reads from cloud servers (429 in our own GitHub runs), and DOAB refuses them. From a home or office connection those limits are much less likely.
+- One hosted server would share a single 1-request-a-second budget among all its users.
+- Local means no hosting bill, no accounts and no one else's searches passing through us.
+
+## Phase 1: make it installable (about 30 minutes, do it now)
+
+The order matters: each step needs the one before it.
+
+1. **Merge the release branch to `main`** and check that CI is green. Look at the "Live smoke test" too. If only an outside library is down (a 5xx from `www.loc.gov`, say), re-run it later; don't announce while it is red, because the README shows its badge.
+2. **Make the repository public.** GitHub → Settings → General → Danger Zone → Change visibility. The full history was scanned on 2026-12-26: no keys, tokens or private email addresses. Then set:
+   - description: `Internet Archive, Wayback Machine and 12 free libraries for AI agents. Checks quotes, rescues dead links, cites everything.`
+   - topics: `mcp`, `mcp-server`, `internet-archive`, `wayback-machine`, `fact-checking`, `citations`, `ai-agents`, `model-context-protocol`
+   - Settings → Code security → Private vulnerability reporting: on (SECURITY.md points there).
+3. **Publish the first version to npm by hand.** The name `shiphip` was free on 2026-12-26, and whoever publishes first owns it. Create an npm account, turn on two-factor authentication, then in a fresh clone of `main`:
    ```bash
-   mcp-publisher login github     # as MuhammadAiez
-   mcp-publisher publish          # reads server.json
+   npm ci && npm test
    ```
-   Most directories and clients read this registry.
-6. **Record the demo** (30 seconds): Claude Desktop or Claude Code asking "Where does 'a truth universally acknowledged' first appear?" (it finds a 1674 sermon, 139 years before Austen), then "Find me a free Frankenstein" and "Check the links in this README". Put the GIF or video at the top of the README.
-7. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
-8. **Announce**: Show HN, r/mcp and r/LocalLLaMA, X/LinkedIn. Post on a weekday morning US Eastern time and stay around to answer questions.
+   ```bash
+   npm login
+   ```
+   ```bash
+   npm publish --access public
+   ```
+   Check that this prints `1.7.1`:
+   ```bash
+   npx -y shiphip@latest --version
+   ```
+4. **Turn on trusted publishing for every later version.** npmjs.com → shiphip → Settings → Trusted publisher → GitHub Actions: owner `MuhammadAiez`, repository `shiphip`, workflow `release.yml`, and allow direct `npm publish`. No npm token is stored in GitHub (npm plans to stop token publishing without 2FA in January 2027). Do this just before the next release: npm drops a publisher that isn't used within 2 days.
+5. **Create the GitHub release `v1.7.1`.** The workflow tests it, sees the version is already on npm and stops there. Later releases publish themselves.
+6. **List it in the official MCP Registry,** which many directories and clients read. Install `mcp-publisher` from https://github.com/modelcontextprotocol/registry/releases, then in the repository folder:
+   ```bash
+   mcp-publisher login github
+   ```
+   ```bash
+   mcp-publisher publish
+   ```
+
+## Phase 2: prove it (the following two weeks)
+
+7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the five headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
+8. **Record the demo** (30 seconds): "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen), then "Check the links in this README". Put it at the top of the README.
+9. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
+10. **Claude's own directory** no longer takes local servers by themselves, but takes a plugin that includes one: a public repository folder with `.claude-plugin/plugin.json`, a README, a license and an `.mcp.json` that starts `npx -y shiphip@<exact version>`. Submit at https://claude.ai/directory/manage as "Plugin bundle" (needs a paid plan). A person reviews plugins that use npx, so allow time.
+
+## Phase 3: announce (Tuesday 2027-01-12, 8 to 10 am US Eastern)
+
+Not before: late December and the first week of January are quiet, and a launch gets one first look.
+
+**Go only if all of these are true:**
+- [ ] `npx -y shiphip@latest --version` works on Windows, macOS and Linux
+- [ ] CI and the live smoke test are green that morning
+- [ ] the demo is at the top of the README
+- [ ] at least 5 people outside the project have used it
+- [ ] you are free for the next 4 hours to answer comments
+
+**On the day:** Show HN first. Two hours later r/mcp, then X and LinkedIn. r/LocalLLaMA the next day. Rewrite the drafts below in your own words first: these communities react badly to text that reads as generated.
 
 ## Draft texts
 
@@ -28,7 +70,7 @@ Safe MCP server: the Internet Archive and 12 free libraries. Search, read, licen
 
 ### awesome-mcp-servers entry (Search / Data section)
 ```
-- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Read-only research server for the Internet Archive, the Wayback Machine and 12 free libraries: find where a quote first appeared, cited research packs, a website's history year by year, archived copies for dead links, and every free copy of a book, each with its license. No API key.
+- [MuhammadAiez/shiphip](https://github.com/MuhammadAiez/shiphip) 📇 🏠 ☁️ - Research server for the Internet Archive, the Wayback Machine and 12 free libraries: find where a quote first appeared, cited research packs, a website's history year by year, archived copies for dead links, and every free copy of a book, each with its license. No API key.
 ```
 
 ### Show HN
@@ -37,7 +79,7 @@ Safe MCP server: the Internet Archive and 12 free libraries. Search, read, licen
 **Text:**
 Ask an agent where "a truth universally acknowledged" first appears and shiphip finds Thomas Collier's *The body of divinity*, printed in 1674, 139 years before Pride and Prejudice, with the scan page and the passage. That's `quote_check`, one of five tools that each do a whole research job in one call: `quote_check`, `research_pack` (books, papers, TV clips and archived web pages on a topic, all cited), `site_history` (a website year by year), `rescue_links` (archived copies for the dead links in a README or article) and `find_book` (every free copy of a book across 12 libraries, and the best one to read).
 
-About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is a read-only MCP server that scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
+About 50,000 items go public on archive.org every day. Most are fine, some are spam, and some contain text written to hijack an AI agent that reads it. shiphip is an MCP server that only reads from the web. It scans each day's new items, drops spam, test uploads and injection bait, and ranks the rest by how useful they are to an agent (datasets, OCR text, open licenses, real metadata).
 
 Agents can also search the archive, read the text of books and newspapers by byte range, search inside research papers, search TV news captions (with a link to the exact moment), and see what changed on a page between two Wayback snapshots. Everything from archive.org is cleaned, length-capped and returned inside a provenance envelope marked untrusted. Requests are limited to archive.org hosts at 1 request per second with backoff, caching and a circuit breaker, and every tool call goes into a hash-chained audit log.
 
@@ -46,7 +88,7 @@ It also searches free libraries in one call: Project Gutenberg, Open Library, Wi
 Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
 
 ### Reddit (r/mcp)
-**Title:** I built a read-only Internet Archive MCP server that vets each day's new uploads for agents
+**Title:** I built an Internet Archive MCP server that vets each day's new uploads for agents
 
 **Text:** Same as Show HN, shorter: what it does in two sentences, the install line, the five headline tools, and a question to the community: "What would you want an agent to do with the archive?"
 
@@ -60,7 +102,7 @@ shiphip is an open-source MCP server for the Internet Archive and 12 free librar
 • rescue_links: archived copies for the dead links in a README or article
 • find_book: every free copy of a book, and the best one to read
 
-No API key. Read-only. `npx -y shiphip`
+No API key. Only reads from the web. `npx -y shiphip`
 github.com/MuhammadAiez/shiphip
 
 ## After launch

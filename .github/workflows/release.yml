@@ -1,7 +1,8 @@
 name: Release to npm
 
 # Runs only when a GitHub release is published by a maintainer (or started by hand).
-# Needs the repository secret NPM_TOKEN. Publishes with npm provenance.
+# Uses npm trusted publishing (OIDC): no npm token is stored anywhere. npm only allows that
+# for a package that already exists, so the first version is published by hand (docs/LAUNCH.md).
 on:
   release:
     types: [published]
@@ -22,12 +23,19 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm test
-      - name: Versions agree (package.json, server.json, tag)
+      - name: Versions agree (package.json, server.json, code, tag)
         run: |
           PKG=$(node -p "require('./package.json').version")
-          SRV=$(node -p "require('./server.json').version")
-          test "$PKG" = "$SRV"
+          test "$PKG" = "$(node -p "require('./server.json').version")"
+          test "$PKG" = "$(node -p "require('./server.json').packages[0].version")"
+          test "$PKG" = "$(node dist/cli.js --version)"
           if [ "${{ github.event_name }}" = "release" ]; then test "v$PKG" = "${{ github.event.release.tag_name }}"; fi
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish, unless this version is already on npm
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          if npm view "shiphip@$PKG" version 2>/dev/null | grep -qx "$PKG"; then
+            echo "shiphip@$PKG is already on npm; nothing to publish"
+            exit 0
+          fi
+          npm install -g npm@11   # trusted publishing needs npm 11.5.1+; Node 22 ships npm 10
+          npm publish --access public

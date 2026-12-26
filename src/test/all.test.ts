@@ -276,6 +276,18 @@ test("MCP: recent items, search, item, validate, wayback", async () => {
   assert.equal(snaps.data[0].timestamp, "20251201000000");
 });
 
+test("MCP: an empty Wayback answer is confirmed with the capture index, and unknown is never reported as not archived", async () => {
+  const client = await connect(testConfig(), makeFakeFetch().fetchImpl);
+  const check = async (url: string) => (await client.callTool({ name: "ia_wayback_check", arguments: { url } })) as any;
+  const found = parse(await check("https://empty-answer.example.com/"));
+  assert.equal(found.data.archived, true);
+  assert.match(found.data.snapshot_url, /^https:\/\/web\.archive\.org\/web\/\d{14}\//);
+  assert.equal(parse(await check("https://never-archived.example.com/")).data.archived, false);
+  const down = await check("https://index-down.example.com/");
+  assert.equal(down.isError, true);
+  assert.match(down.content[0].text, /couldn't confirm/);
+});
+
 test("MCP: bad input is refused before any request", async () => {
   const fake = makeFakeFetch();
   const client = await connect(testConfig(), fake.fetchImpl);

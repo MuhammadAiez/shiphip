@@ -1,6 +1,6 @@
 # How shiphip stays safe
 
-shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to only read from the web, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.7.0 on 2026-12-26.
+shiphip is an MCP server that agents use to read the Internet Archive and free libraries. This page says what it does to only read from the web, to follow each library's rules, and to keep untrusted text from steering an agent, and where those protections stop. Every claim names the code that makes it true, so you can check it. Checked against version 1.7.1 on 2026-12-26.
 
 To report a problem, see [SECURITY.md](../SECURITY.md).
 
