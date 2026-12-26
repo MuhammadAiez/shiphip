@@ -67,7 +67,7 @@ export async function smokeMain(): Promise<void> {
 
   await step("list tools", async () => {
     const { tools } = await client.listTools();
-    if (tools.length !== 23) throw new Error(`expected 23 tools, got ${tools.length}`);
+    if (tools.length !== 24) throw new Error(`expected 24 tools, got ${tools.length}`);
   });
 
   const recent = await step("ia_recent_items (last 6 hours)", async () => {
@@ -150,7 +150,29 @@ export async function smokeMain(): Promise<void> {
     if (!b.data.some((x: { found_in: string[] }) => x.found_in.length >= 2)) throw new Error("no book was matched across libraries");
   });
 
-  // ---------- the five headline tools ----------
+  // ---------- the six headline tools ----------
+  await step("check_sources (real, wrong and invented references)", async () => {
+    const claims = [
+      { quote: "This domain is for use in", url: "https://example.com/" },
+      { quote: "This domain is for sale by the original owner today", url: "https://example.com/" },
+      { doi: "10.1038/nature12373", title: "Nanometre-scale thermometry in a living cell", author: "Kucsko", year: 2013 },
+      { doi: "10.1038/nature12373", title: "A survey of medieval tax records", author: "Smith" },
+      { doi: "10.1016/S0140-6736(97)11096-0" },
+      { doi: "10.48550/arXiv.1706.03762" },
+      { doi: "10.1038/this-was-made-up-zz9" },
+      { title: "On the thermodynamics of imaginary teacups in Zembla", author: "Zqxwv" },
+      { title: "Pride and Prejudice", author: "Jane Austen" },
+      { quote: "It is a truth universally acknowledged, that a single man in possession of a good fortune", title: "Pride and Prejudice", author: "Jane Austen" },
+    ];
+    const want = ["verified", "not_found", "verified", "needs_fixing", "needs_fixing", "verified", "not_found", "not_found", "verified", "verified"];
+    const b = body(await client.callTool({ name: "check_sources", arguments: { claims } }, undefined, { timeout: 90_000 }));
+    b.data.results.forEach((r: { verdict: string; why: string }, i: number) => console.log(`      ${r.verdict === want[i] ? " " : "!"} ${i + 1} ${r.verdict}: ${r.why.slice(0, 220)}`));
+    // "unsure" is the honest answer when an outside service is down; any other surprise is a bug.
+    const wrong = b.data.results.filter((r: { verdict: string }, i: number) => r.verdict !== want[i] && r.verdict !== "unsure");
+    if (wrong.length) throw new Error(`unexpected verdict for ${wrong.map((r: { n: number }) => r.n).join(", ")}`);
+    if (b.data.summary.unsure > 4) throw new Error(`${b.data.summary.unsure} of ${want.length} could not be checked`);
+  });
+
   await step("quote_check (a truth universally acknowledged)", async () => {
     const r = (await client.callTool({ name: "quote_check", arguments: { quote: "a truth universally acknowledged", limit: 5 } }, undefined, { timeout: 90_000 })) as any;
     const b = body(r);

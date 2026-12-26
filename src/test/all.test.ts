@@ -204,6 +204,7 @@ test("MCP: tools are listed, and all but one are marked read-only", async () => 
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
+    "check_sources",
     "cite",
     "find_book",
     "ia_daily_digest",
@@ -460,7 +461,7 @@ test("MCP: prompts and resource templates are offered", async () => {
 test("MCP: every tool declares an output schema and returns structured content", async () => {
   const client = await connect(testConfig());
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 23);
+  assert.equal(tools.length, 24);
   assert.ok(tools.every((t) => t.outputSchema?.type === "object"));
   const r = (await client.callTool({ name: "ia_server_status", arguments: {} })) as any;
   assert.equal(r.structuredContent.version, loadConfig().userAgent.match(/^shiphip\/([\d.]+)/)![1]);
@@ -485,7 +486,7 @@ test("HTTP: a client can list and call tools over POST /mcp", async () => {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 23);
+    assert.equal(tools.length, 24);
     const w = parse(await client.callTool({ name: "ia_wayback_check", arguments: { url: "example.com" } }));
     assert.equal(w.data.archived, true);
     await client.close();
@@ -1057,10 +1058,17 @@ test("links: a host name that resolves to a private address is refused, a missin
   await assert.rejects(toPrivate.page("https://looks-public.example.com/"), /private or internal/);
   const mixed = new SafeLinkFetcher("shiphip/test", async () => ["93.184.216.34", "127.0.0.1"]);
   assert.equal((await mixed.check("https://rebind.example.com/")).status, "refused", "any private address in the answer refuses the host");
-  const missing = new SafeLinkFetcher("shiphip/test", async () => {
+  const missing = new SafeLinkFetcher("shiphip/test", async (host) => {
+    if (host === "archive.org") return ["207.241.224.2"];
     throw Object.assign(new Error("nope"), { code: "ENOTFOUND" });
   });
   assert.equal((await missing.check("https://gone.example.com/")).status, "dead");
+  const offline = new SafeLinkFetcher("shiphip/test", async () => {
+    throw Object.assign(new Error("nope"), { code: "ENOTFOUND" });
+  });
+  const o = await offline.check("https://fine.example.com/");
+  assert.equal(o.status, "unsure", "when no name resolves, the problem is this computer, not the site");
+  assert.match(o.reason, /can't look up host names/);
 });
 
 test("links: extracted from Markdown, HTML and plain text", () => {
@@ -1277,7 +1285,7 @@ test("MCP: SHIPHIP_READING_LISTS=read keeps only the reader, and off removes bot
   assert.ok(!read.tools.some((t) => t.name === "reading_list_save"));
   assert.ok(read.tools.every((t) => t.annotations?.readOnlyHint === true));
   const off = await (await connect(testConfig({ readingLists: "off" }))).listTools();
-  assert.equal(off.tools.length, 21);
+  assert.equal(off.tools.length, 22);
 });
 
 test("HTTP: a server open beyond this machine only reads lists unless its owner turns saving on", async () => {
@@ -1295,4 +1303,201 @@ test("HTTP: a server open beyond this machine only reads lists unless its owner 
   } finally {
     await new Promise((r) => srv.close(r));
   }
+});
+
+
+// ---------- check_sources ----------
+import { findQuote, htmlToText, titleSimilarity } from "../textmatch.js";
+import { normalizeDoi } from "../crossref.js";
+import { extractClaims, isbnValid } from "../sources.js";
+
+test("textmatch: exact, reworded and missing quotes", () => {
+  const page = "He said that the committee did not approve the new budget until March, after three long meetings about the harbour.";
+  assert.equal(findQuote(page, "The committee did not approve the new budget until March").match, "exact");
+  assert.equal(findQuote("It\u2019s the na\u00efve \u201cview\u201d of well-known crit-\n  ics here", "it's the naive view of well known critics here").match, "exact");
+  const dropped = findQuote(page, "the committee did approve the new budget until March");
+  assert.equal(dropped.match, "close", "a dropped 'not' is never word for word");
+  assert.deepEqual(dropped.differences, [{ draft: "", source: "not" }]);
+  const swapped = findQuote(page, "the committee did not reject the new budget until March");
+  assert.deepEqual(swapped.differences, [{ draft: "reject", source: "approve" }]);
+  assert.equal(findQuote(page, "the mayor resigned over the harbour scandal last winter").match, "none");
+  assert.equal(findQuote(page, "the committee did not approve the new budget \u2026 after three long meetings").match, "exact");
+  assert.equal(findQuote(page, "after three long meetings ... the committee did not approve").match, "none", "parts must be in order");
+  assert.equal(findQuote(page, "[T]he committee did not approve the [\u2026] budget").match, "exact");
+  assert.equal(findQuote(page, "ommittee did not approve the new budget").match, "close", "matches start at a word");
+});
+
+test("textmatch: scans may misread a letter, web pages may not", () => {
+  const ocr = "It is a truth univerfally acknowledged, that a fingle man in poffeffion of a good fortune";
+  const q = "a truth universally acknowledged, that a single man in possession of a good fortune";
+  assert.equal(findQuote(ocr, q, false).match, "close");
+  assert.notEqual(findQuote(ocr, q, true).match, "none");
+  assert.equal(findQuote("we shall now begin the long march to the sea", "we shall not begin the long march to the sea", true).match, "close", "short words must match even in scans");
+});
+
+test("textmatch: HTML becomes text, and a hostile page stays fast", () => {
+  const t = htmlToText('<title>T</title><script>var a="hidden words"</script><p>One &ldquo;t<b>w</b>o&rdquo; &#8212; x&amp;y</p><!-- secret --><p>three 1 < 2</p>');
+  assert.match(t, /One \u201Ctwo\u201D \u2014 x&y/);
+  assert.doesNotMatch(t, /hidden|secret/);
+  assert.match(t, /1 < 2/);
+  const long = `<p>${"word ".repeat(300)}the last words of a very long paragraph</p>`;
+  assert.equal(findQuote(htmlToText(long), "the last words of a very long paragraph").match, "exact", "long paragraphs are not cut");
+  const t0 = Date.now();
+  htmlToText("<script".repeat(100_000));
+  htmlToText("<!--".repeat(100_000));
+  findQuote("-\n".repeat(100_000) + "a ".repeat(200_000), "a b a c a d a e a f a g", true);
+  assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+});
+
+test("titles, DOIs and ISBNs", () => {
+  assert.ok(titleSimilarity("Frankenstein", "Frankenstein; or, The Modern Prometheus") >= 0.9);
+  assert.ok(titleSimilarity("Attention is all you need", "Attention Is All You Need") === 1);
+  assert.ok(titleSimilarity("Attention is all you need", "Attention is not all you need for grammar") < 0.9);
+  assert.ok(titleSimilarity("War and Peace", "War and Peace in the Global Village") < 0.9);
+  assert.equal(normalizeDoi("https://doi.org/10.1016/S0140-6736(97)11096-0)."), "10.1016/s0140-6736(97)11096-0");
+  assert.equal(normalizeDoi("doi:10.1038/nature12373,"), "10.1038/nature12373");
+  assert.equal(normalizeDoi("10.12/short"), null);
+  assert.equal(isbnValid("9780141439518"), true);
+  assert.equal(isbnValid("9780141439519"), false);
+  assert.equal(isbnValid("080442957X"), true);
+});
+
+test("draft: each quote is paired with the source cited next to it", () => {
+  const c = extractClaims(`# Draft
+
+Smith wrote that "the harbour was closed for eleven days" ([Post](https://news.example.com/harbour)). See also https://other.example.org/x.
+
+Another says \u201cnobody expected the tide to turn so early\u201d [^2] and a "short one" here.
+
+> We counted every ship in the bay twice that night.
+
+\u2014 The Pilot, [log](https://pilot.example.com/log)
+
+\`\`\`
+curl "https://code.example.com/this is not a quote at all"
+\`\`\`
+
+[^2]: Jones, A. (2019). "Tides of the North". https://doi.org/10.1234/tides.2019
+
+## References
+
+- Brown, B. (2001). *The Long Shore*. ISBN 978-0-14-143951-8
+`);
+  assert.deepEqual(c, [
+    { quote: "the harbour was closed for eleven days", url: "https://news.example.com/harbour" },
+    { quote: "nobody expected the tide to turn so early", doi: "10.1234/tides.2019", title: "Tides of the North", year: 2019 },
+    { quote: "We counted every ship in the bay twice that night.", url: "https://pilot.example.com/log" },
+    { isbn: "9780141439518", title: "The Long Shore", year: 2001 },
+    { url: "https://other.example.org/x" },
+  ]);
+});
+
+const PAGE = `<html><body><h1>Harbour closed</h1><p>${"The town council met again on Tuesday to talk about the port and its future. ".repeat(12)}</p><p>Officials said the harbour was <b>closed</b> for eleven days after the storm.</p></body></html>`;
+const sourceLinks = (): LinkFetcher & { seen: string[] } => {
+  const seen: string[] = [];
+  return {
+    seen,
+    async check(url: string): Promise<LinkCheck> {
+      seen.push(url);
+      if (url.includes("doi.org/api/handles")) return url.includes("arxiv") ? { url, status: "ok", http_status: 200, reason: "" } : { url, status: "dead", http_status: 404, reason: "page not found (404)" };
+      if (url.includes("dead")) return { url, status: "dead", http_status: 404, reason: "page not found (404)" };
+      return { url, status: "ok", http_status: 200, reason: "the page answers" };
+    },
+    async page(url: string) {
+      seen.push(url);
+      if (url.includes("dead")) throw new Error("the page answered 404");
+      if (url.includes("app.")) return { url, text: "<div id=root></div>", contentType: "text/html" };
+      if (url.includes("paywall")) return { url, text: `${PAGE}<script type="application/ld+json">{"isAccessibleForFree": false}</script>`, contentType: "text/html" };
+      return { url, text: PAGE, contentType: "text/html" };
+    },
+  };
+};
+const verdicts = async (claims: unknown[], fake = makeFakeFetch(), links = sourceLinks()) => {
+  const client = await connect(testConfig(), fake.fetchImpl, links);
+  const b = parse(await client.callTool({ name: "check_sources", arguments: { claims } }));
+  return b.data;
+};
+
+test("MCP: check_sources checks quotes against the page they cite", async () => {
+  const links = sourceLinks();
+  const d = await verdicts(
+    [
+      { quote: "the harbour was closed for eleven days", url: "https://news.example.com/a" },
+      { quote: "the harbour was closed for seventeen days", url: "https://news.example.com/a" },
+      { quote: "the mayor admitted the storm warning was ignored", url: "https://never-archived.example.com/a" },
+      { quote: "the mayor admitted the storm warning was ignored", url: "https://app.never-archived.example.com/" },
+      { quote: "the mayor admitted the storm warning was ignored", url: "https://paywall.never-archived.example.com/" },
+      { quote: "the mayor admitted the storm warning was ignored", url: "http://192.168.1.1/admin" },
+      { quote: "the mayor admitted the storm warning was ignored", url: "https://www.gutenberg.org/never-archived" },
+    ],
+    makeFakeFetch(),
+    links,
+  );
+  assert.deepEqual(d.results.map((r: any) => r.verdict), ["verified", "needs_fixing", "not_found", "unsure", "unsure", "unsure", "unsure"]);
+  assert.match(d.results[0].quote.passage, /harbour was closed for eleven days/);
+  assert.match(d.results[0].archived_copy.snapshot_url, /^https:\/\/web\.archive\.org\//);
+  assert.deepEqual(d.results[1].quote.differences, [{ draft: "seventeen", source: "eleven" }]);
+  assert.ok(!links.seen.some((u) => /192\.168|gutenberg/.test(u)), "private addresses and sites that ask programs to stay off are never contacted");
+  assert.deepEqual(d.summary, { verified: 1, needs_fixing: 1, not_found: 1, unsure: 4 });
+});
+
+test("MCP: check_sources checks links, papers and books", async () => {
+  const d = await verdicts([
+    { url: "https://dead.example.com/x" },
+    { url: "https://dead.never-archived.example.com/x" },
+    { url: "https://dead.index-down.example.com/x" },
+    { doi: "10.5555/real.1", title: "Tides of the northern sea", author: "A. Jones", year: 2019 },
+    { doi: "10.5555/real.1", title: "Deep learning for cats", author: "Smith" },
+    { doi: "10.5555/made.up" },
+    { doi: "10.48550/arxiv.1706.03762", title: "Attention is all you need" },
+    { doi: "10.5555/retracted.1" },
+    { title: "Tides of the northern sea", author: "Jones", year: 2019 },
+    { title: "A wholly imaginary treatise on glass weather" },
+    { title: "Pride and Prejudice", author: "Charles Dickens" },
+    { title: "Pride and Prejudice", author: "Jane Austen", year: 1995 },
+    { isbn: "978-0-14-143951-9" },
+    { url: "https://doi.org/10.5555/real.1" },
+    { title: "Attention is all you need", author: "Vaswani et al.", year: 2017 },
+    { title: "Attention is all you need", author: "Vaswani", year: 1995 },
+    { doi: "10.48550/arXiv.1706.03762", author: "Hinton" },
+    { doi: "10.31234/other-agency-arxiv", title: "Some study" },
+  ]);
+  assert.deepEqual(
+    d.results.map((r: any) => r.verdict),
+    ["needs_fixing", "not_found", "needs_fixing", "verified", "needs_fixing", "not_found", "verified", "needs_fixing", "verified", "not_found", "needs_fixing", "verified", "needs_fixing", "verified", "verified", "unsure", "needs_fixing", "unsure"],
+    JSON.stringify(d.results.map((r: any) => r.why), null, 1),
+  );
+  assert.match(d.results[0].why, /cite the archived copy/);
+  assert.match(d.results[2].why, /lookup failed/);
+  assert.match(d.results[4].why, /different work.*authors are Jones, Ann/);
+  assert.match(d.results[7].why, /retracted/);
+  assert.match(d.results[10].why, /not Charles Dickens/, "a record without authors doesn't confirm a wrong author");
+  assert.match(d.results[3].work.citation, /^Jones, A\. \(2019\)\. Tides of the northern sea/);
+});
+
+test("MCP: check_sources finds quotes in books and in print, and admits what it couldn't check", async () => {
+  const d = await verdicts([
+    { quote: "a truth universally acknowledged", title: "The body of divinity", author: "Thomas Collier" },
+    { quote: "a truth universally acknowledged" },
+    { quote: "purple llamas negotiate with thunder at dusk" },
+    { quote: "a truth universally acknowledged", url: "https://archive.org/details/no-such-item-123" },
+  ]);
+  assert.equal(d.results[3].verdict, "not_found", JSON.stringify(d.results[3]));
+  assert.equal(d.results[0].verdict, "verified", JSON.stringify(d.results[0]));
+  assert.equal(d.results[1].verdict, "needs_fixing");
+  assert.match(d.results[1].why, /names no source/);
+  assert.equal(d.results[2].verdict, "not_found", JSON.stringify(d.results[2]));
+  const down = await verdicts([{ title: "Anything at all here" }, { doi: "10.5555/real.1" }, { quote: "purple llamas negotiate with thunder at dusk" }], makeFakeFetch({ failAll: true }));
+  assert.deepEqual(down.results.map((r: any) => r.verdict), ["unsure", "unsure", "unsure"], "an outage is never reported as not found");
+});
+
+test("check_sources: a slow source ends as unsure at the deadline; an empty draft is refused", async () => {
+  const { checkSources } = await import("../sources.js");
+  const { createContext } = await import("../server.js");
+  const slow: LinkFetcher = { check: () => new Promise(() => undefined), page: () => new Promise(() => undefined) };
+  const ctx = createContext(testConfig(), { fetchImpl: makeFakeFetch().fetchImpl, links: slow });
+  const r = await checkSources(ctx, { claims: [{ url: "https://slow.example.com/" }, { doi: "10.5555/real.1" }] }, 1500);
+  assert.deepEqual(r.results.map((x) => x.verdict), ["unsure", "verified"]);
+  assert.match(r.results[0]!.why, /time ran out/);
+  await assert.rejects(checkSources(ctx, { text: "Nothing here.", claims: [] }), /Nothing to check/);
 });

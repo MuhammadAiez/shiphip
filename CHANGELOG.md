@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 (unreleased)
+
+- **`check_sources`: are the sources in a draft real?** Paste a draft, or pass references one by one, and each quote, link, paper and book comes back as `verified`, `needs_fixing` (with what to change), `not_found` or `unsure`. 24 tools.
+  - Quotes are looked for on the cited page, then in its archived copy, or in a free scan of the named book. A quote that is nearly right shows which words differ.
+  - Papers and preprints are checked with Crossref and DataCite, two new sources that need no key: title, authors, year, and whether the paper was retracted. Books are checked with Open Library, and an ISBN's check digit is tested.
+  - Anything that couldn't be checked is `unsure`, never wrong.
+- **Fixed: working links called dead** when the computer itself can't look up host names (offline, or behind some proxies). `rescue_links` now says `unsure`.
+
 ## 1.7.1 (2026-12-26)
 
 - **Fixed: archived pages reported as not archived.** When the Wayback Machine is busy, its availability API answers "no snapshot" even for pages with thousands. `ia_wayback_check` and `rescue_links` now confirm that answer with the capture index, and say they couldn't confirm it if the index is unreachable too.

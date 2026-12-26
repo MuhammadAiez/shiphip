@@ -129,7 +129,11 @@ export class SafeLinkFetcher implements LinkFetcher {
     let addrs: string[];
     try {
       addrs = await this.resolve(host);
-    } catch {
+    } catch (e) {
+      // Offline, or behind a proxy that hides DNS, every name fails. Only call a site dead if other names still resolve.
+      const code = (e as { code?: string }).code;
+      const working = (code === "ENOTFOUND" || code === "ENODATA") && (await this.resolve("archive.org").then((a) => a.length > 0).catch(() => false));
+      if (!working) throw new Error("this computer can't look up host names right now");
       throw Object.assign(new Error("the host name doesn't exist"), { dead: true });
     }
     if (!addrs.length) throw Object.assign(new Error("the host name doesn't exist"), { dead: true });

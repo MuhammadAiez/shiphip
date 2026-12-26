@@ -4,10 +4,11 @@
 
 shiphip is an [MCP](https://modelcontextprotocol.io) server that only reads from the web. It gives AI agents the Internet Archive, the Wayback Machine and a dozen free libraries, with every source's rules built in and every result labeled with its license.
 
-**Five tools that do a whole job in one call:**
+**Six tools that do a whole job in one call:**
 
 | Tool | Ask it | What comes back (real output from the live check, Dec 24, 2026) |
 |---|---|---|
+| `check_sources` | *"Are the sources in this draft real?"* | Every quote, link, paper and book in the draft marked verified, needs fixing, not found or unsure, with the passage and an archived copy as proof. It catches misquotes, dead links, DOIs that belong to another paper, retracted papers and references that don't exist |
 | `quote_check` | *"Where does 'a truth universally acknowledged' first appear?"* | The earliest printing in archive.org's full text, oldest first: Thomas Collier's *The body of divinity*, 1674, scan page and passage, 139 years before *Pride and Prejudice*. Plus Wikisource and Google Books matches, each with a citation |
 | `research_pack` | *"Give me sources on malaria."* | Free books, research papers, TV news clips with what was said, and archived copies of the web pages you name, each with an APA citation |
 | `site_history` | *"How has example.com changed?"* | 24 years of captures (2002 to 2026) and the 7 years it changed. Where the Wayback Machine lets it read the pages (it refuses GitHub's servers), the title and headline across the years too |
@@ -34,6 +35,7 @@ claude mcp add shiphip -- npx -y shiphip
 ```
 
 Then ask:
+- *"Check the sources in this draft before I send it."*
 - *"Where does the quote 'the medium is the message' first appear in print?"*
 - *"Make me a research pack on the 1918 flu, with citations."*
 - *"Check the links in this README and find archived copies of the dead ones."*
@@ -63,6 +65,7 @@ Then ask:
 
 | Tool | What it does | Network |
 |---|---|---|
+| `check_sources` | Checks a draft's quotes against the page or book they cite, its links, and its papers and books (title, author, year, retractions). Up to 20 a call. What it can't check is `unsure`, never wrong | the cited pages (fenced, see Security), archive.org, crossref.org, datacite.org, openlibrary.org, wikisource.org, doi.org |
 | `quote_check` | Earliest printing of a quote in archive.org's full text (oldest first), Wikisource and Google Books (key), with passages, scan pages and citations. Says plainly it is the earliest match found, not proof of origin | archive.org, wikisource.org |
 | `research_pack` | Books, papers, TV clips and archived web pages on a topic, all cited | the libraries, archive.org |
 | `site_history` | A website year by year: first capture of each year, which years changed, titles and headlines for a few years | web.archive.org |
@@ -260,7 +263,7 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Server used to reach other hosts (SSRF) | Requests go only to `https://archive.org` and `https://web.archive.org`. URLs are built from validated parts. Redirects that leave those hosts are refused, except archive.org's own download nodes (`ia*.us.archive.org`), and only for file downloads. Plain HTTP, credentials and custom ports are refused |
 | Prompt injection in uploader text | All fields are cleaned (HTML, control, zero-width and bidi characters removed) and length-capped. Text that tries to instruct an AI is flagged, scored down, hidden from `ia_recent_items` by default and kept out of the digest. Every result carries a `_provenance` block marked `untrusted-public-data` |
 | Reading arbitrary files | `ia_read_text` reads only text files listed in the item's own metadata, by byte range, capped at 50 KB per call. `library_read_text` reads only Wikisource pages and Library of Congress text files on `tile.loc.gov/storage-services/public/` |
-| Checking links | `rescue_links` is the only tool that contacts other sites: http and https on ports 80 and 443, private and internal addresses refused before and after DNS, the connection pinned to the checked address, every redirect re-checked, `HEAD` only, 8-second timeout, at most 40 links |
+| Checking links and cited pages | Only `rescue_links` and `check_sources` contact other sites, through one fence: http and https on ports 80 and 443, private and internal addresses refused before and after DNS, the connection pinned to the checked address, every redirect re-checked, `HEAD` for links, 8-second timeout, at most 40 links. `check_sources` also reads up to 20 cited pages (text only, 1 MB each) and stays off sites that ask programs to, reading their archived copies instead. Drafts are never sent anywhere, only the quotes, titles and links in them |
 | Other hosts | Each library client may reach only its own hosts: `www.gutenberg.org` (catalog file only), `openlibrary.org`, `*.wikisource.org`, `catalog.hathitrust.org`, `www.loc.gov`, `tile.loc.gov`, `standardebooks.org`, `librivox.org`, `openstax.org`, `open.umn.edu`, `directory.doabooks.org`, `www.googleapis.com`, `api.dp.la` and `api.europeana.eu`. Links to other sites in library data are dropped, and an API key header is dropped if a redirect leaves the library's host |
 | Personal data | Uploader emails and similar fields are dropped; any remaining value containing an email address is dropped |
 | Leaking internal hostnames | Wayback lookups refuse localhost, private IP ranges, `.local`/`.internal`/`.lan` and single-label hosts. The looked-up URL is never fetched by this server: `ia_wayback_diff` reads only the archived copies on web.archive.org, and only text content types |
@@ -318,16 +321,19 @@ All optional, as environment variables (in the `env` block of your client config
 
 ```
 src/cli.ts         the shiphip command: serve (stdio or --http), daily, smoke, audit-verify, where
-src/server.ts      MCP server: 23 tools, 3 prompts, resources
+src/server.ts      MCP server: 24 tools, 3 prompts, resources
 src/library/       free libraries: terms and licenses (terms.ts), search, merge, rights, reading (index.ts), the second group of libraries (more.ts)
 src/serve-http.ts  stateless Streamable HTTP transport with Host/Origin/token checks
 src/daily.ts       daily job, scheduler, lock
 src/ia.ts          archive.org API calls (scrape, metadata, downloads, full text, TV, Wayback, CDX)
 src/diff.ts        page-to-text and Myers line diff for ia_wayback_diff
 src/cite.ts        APA, MLA and BibTeX citations for the cite tool
-src/power.ts       the five headline tools: quote_check, research_pack, site_history, rescue_links, find_book
+src/power.ts       five headline tools: quote_check, research_pack, site_history, rescue_links, find_book
 src/lists.ts       reading lists: safe names, capped sizes, atomic files, exports
-src/linkcheck.ts   fenced link checker for rescue_links (address checks, pinned DNS, redirects, limits)
+src/sources.ts     check_sources: finds the claims in a draft and checks each one
+src/textmatch.ts   finds a quote in a text and says how it differs
+src/crossref.ts    Crossref and DataCite clients: papers, preprints, DOIs, retractions
+src/linkcheck.ts   fenced link checker for rescue_links and check_sources (address checks, pinned DNS, redirects, limits)
 src/http.ts        hardened HTTP client (allowlist, rate limit, backoff, cache, breaker)
 src/quality.ts     validity checks, usefulness scoring, tags, metadata cleaning
 src/sanitize.ts    untrusted-text cleaning, injection flags, PII rules
