@@ -106,6 +106,10 @@ export async function smokeMain(): Promise<void> {
     }
     const b = body(r);
     if (!b.data.length) throw new Error("no papers found");
+    if (b.notice) {
+      console.log(`      archive.org's full-text search is down; the tool said so and returned ${b.returned} papers by title: ${b.data[0].title}`);
+      return;
+    }
     console.log(`      ${b.total_matches} matches; top: ${b.data[0].title} (${b.data[0].year}); passage: ${String(b.data[0].matches[0] ?? "").slice(0, 80)}`);
   });
 
@@ -177,7 +181,7 @@ export async function smokeMain(): Promise<void> {
     const r = (await client.callTool({ name: "quote_check", arguments: { quote: "a truth universally acknowledged", limit: 5 } }, undefined, { timeout: 90_000 })) as any;
     const b = body(r);
     const fts = b.data.per_source["archive.org full text"];
-    if (fts?.error && /took too long|backend encountered/.test(fts.error)) console.log(`      archive.org full text: ${fts.error}`);
+    if (fts?.error && /took too long|turning requests away/.test(fts.error)) console.log(`      archive.org full text: ${fts.error}`);
     else if (fts?.error) throw new Error(fts.error);
     const e = b.data.earliest_found;
     if (!e) throw new Error("no match at all");

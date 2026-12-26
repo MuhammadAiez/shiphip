@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.8.1 (2026-12-26)
+
+- **Fixed: `ia_scholar_search` failing when archive.org's full-text search is down.** That service has spells when it turns new queries away. shiphip now tries up to 3 more times, then searches titles and metadata instead and says so in a `notice`. `quote_check` and `check_sources` retry too, and say the search is busy instead of blaming the query.
+- The MCP Registry listing now says what shiphip is for: checking sources.
 
 - **Claude plugin** in `plugin-full/`: a `check-sources` skill and the server, pinned to a published version with every dependency locked by hash. Install it with `/plugin install shiphip --marketplace MuhammadAiez/shiphip`.
 - **Skill-only plugin** in `plugin/` for Claude's directory, which takes local servers only from Verified organizations. The skill checks sources with Claude's own web tools, and uses the server when it is connected.

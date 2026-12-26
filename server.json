@@ -1,18 +1,18 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.MuhammadAiez/shiphip",
-  "title": "shiphip: Internet Archive for agents",
-  "description": "Safe MCP server: the Internet Archive and 12 free libraries. Search, read, licenses. No key needed.",
+  "title": "shiphip: check your sources",
+  "description": "Checks whether your AI's sources are real, with the Internet Archive and free libraries. No key.",
   "repository": {
     "url": "https://github.com/MuhammadAiez/shiphip",
     "source": "github"
   },
-  "version": "1.8.0",
+  "version": "1.8.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "shiphip",
-      "version": "1.8.0",
+      "version": "1.8.1",
       "transport": {
         "type": "stdio"
       },

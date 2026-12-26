@@ -221,6 +221,9 @@ export class InternetArchive {
     };
   }
 
+  /** Pauses between tries when the search backend turns a query away. */
+  searchRetryDelaysMs = [2_000, 4_000, 8_000];
+
   /**
    * archive.org's newer search service ("page production"). Backends used here, checked
    * live on 2026-12-22: tvs (TV news closed captions) and fts (full text of texts).
@@ -238,11 +241,22 @@ export class InternetArchive {
       filter_map: opts.filterMap ? JSON.stringify(opts.filterMap) : undefined,
       sort: opts.sort,
     });
-    const res = await this.client.getJson<PageProductionResponse>(url, { timeoutMs: opts.timeoutMs, retries: opts.retries ?? 1, allowErrorJson: true });
-    const errs = res?.response?.errors ?? [];
-    if (errs.length || res?.response?.header?.succeeded === false) {
-      const msg = errs.map((e) => cleanText(e?.message, 160)).filter(Boolean).join("; ") || "search failed";
-      throw new IAHttpError(`archive.org search refused the query: ${msg}`);
+    const failed = (r: PageProductionResponse) => !!r?.response?.errors?.length || r?.response?.header?.succeeded === false;
+    const started = Date.now();
+    const budget = opts.timeoutMs ?? 55_000;
+    let res: PageProductionResponse;
+    for (let attempt = 0; ; attempt++) {
+      res = await this.client.getJson<PageProductionResponse>(url, { timeoutMs: opts.timeoutMs && budget - (Date.now() - started), retries: opts.retries ?? 1, allowErrorJson: true });
+      if (!failed(res)) break;
+      const msg = (res.response?.errors ?? []).map((e) => cleanText(e?.message, 160)).filter(Boolean).join("; ") || "search failed";
+      // Its backend has bad spells when it turns new queries away, some seconds long, some minutes (2026-12-26): wait, then ask again.
+      if (!/backend encountered|HTTP 5\d\d/i.test(msg)) throw new IAHttpError(`archive.org search refused the query: ${msg}`);
+      const wait = this.searchRetryDelaysMs[attempt];
+      // A real search takes about 15 s, so don't start one that can't finish.
+      if (wait === undefined || Date.now() - started + wait > budget - 15_000) {
+        throw new SearchBusyError();
+      }
+      await new Promise((r) => setTimeout(r, wait));
     }
     const hits = res?.response?.body?.hits;
     return { total: typeof hits?.total === "number" ? hits.total : 0, hits: Array.isArray(hits?.hits) ? hits!.hits : [] };
@@ -268,18 +282,22 @@ export class InternetArchive {
    * PubMed Central, arXiv, DOI-mirrored papers, ChinaXiv and more, the same corpus behind
    * scholar.archive.org). fulltext=true searches inside the papers and returns matching passages.
    */
-  async scholarSearch(f: { query: string; fulltext: boolean; yearFrom?: number; yearTo?: number; scope: "papers" | "all_texts"; limit: number }) {
+  async scholarSearch(f: { query: string; fulltext: boolean; yearFrom?: number; yearTo?: number; scope: "papers" | "all_texts"; limit: number }): Promise<{ total: number; mode: "fulltext" | "metadata"; papers: Paper[]; fulltext_unavailable?: boolean }> {
     const years = f.yearFrom || f.yearTo ? ` AND year:[${f.yearFrom ?? 1000} TO ${f.yearTo ?? 2100}]` : "";
     const scope = f.scope === "papers" ? " AND collection:journals" : "";
     if (f.fulltext) {
       // Full-text search can take tens of seconds on a cold query, so it gets a longer timeout.
       // Full-text search can take about 50 s on a cold query: one try, cut off before a client's usual 60 s limit.
-      const { total, hits } = await this.pageSearch("fts", `(${f.query})${scope}${years}`, { hitsPerPage: f.limit, timeoutMs: 55_000, retries: 0 }).catch((err: unknown) => {
+      const hit = await this.pageSearch("fts", `(${f.query})${scope}${years}`, { hitsPerPage: f.limit, timeoutMs: 55_000, retries: 0 }).catch((err: unknown) => {
         if (err instanceof IAHttpError && /timed out/.test(err.message)) {
           throw new IAHttpError("archive.org's full-text search took too long. It is often slow on a first query; try again in a minute, or set fulltext to false to search titles and metadata.", undefined, true);
         }
+        if (err instanceof SearchBusyError) return null;
         throw err;
       });
+      // Titles and metadata are served by another system, so they still answer when full text doesn't.
+      if (!hit) return { ...(await this.scholarSearch({ ...f, fulltext: false })), fulltext_unavailable: true };
+      const { total, hits } = hit;
       return { total, mode: "fulltext" as const, papers: hits.map(paperHit).filter((p): p is Paper => p !== null) };
     }
     // Metadata search uses the advanced search API, which ranks by relevance (the scrape API can't).
@@ -408,6 +426,13 @@ export class InternetArchive {
       changes_truncated: d.changes.length > changes.length ? d.changes.length - changes.length : 0,
       injection_flags: looksLikeInjection(changes.filter((c) => c.op === "added").map((c) => c.text).join("\n")),
     };
+  }
+}
+
+/** archive.org's search backend is turning requests away; the query itself is fine. */
+export class SearchBusyError extends IAHttpError {
+  constructor() {
+    super("archive.org's full-text search is turning requests away right now. Nothing is wrong with the query; try again in a few minutes.", undefined, true);
   }
 }
 
