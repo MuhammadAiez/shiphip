@@ -1,0 +1,12 @@
+{
+  "name": "shiphip",
+  "description": "shiphip: check whether the sources in a draft are real",
+  "owner": { "name": "MuhammadAiez", "url": "https://github.com/MuhammadAiez" },
+  "plugins": [
+    {
+      "name": "shiphip",
+      "source": "./plugin",
+      "description": "Checks whether the quotes, links, papers and books in a draft are real. No API key needed."
+    }
+  ]
+}

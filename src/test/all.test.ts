@@ -1501,3 +1501,20 @@ test("check_sources: a slow source ends as unsure at the deadline; an empty draf
   assert.match(r.results[0]!.why, /time ran out/);
   await assert.rejects(checkSources(ctx, { text: "Nothing here.", claims: [] }), /Nothing to check/);
 });
+
+test("plugin: every file pins the same published version, and the lockfile only has hashed npm packages", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../plugin");
+  const read = (f: string) => JSON.parse(fs.readFileSync(path.join(root, f), "utf8"));
+  const v = read(".claude-plugin/plugin.json").version as string;
+  assert.match(v, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(read(".mcp.json").mcpServers.shiphip, { command: "npx", args: ["-y", `shiphip@${v}`] });
+  assert.equal(read("package.json").version, v);
+  assert.deepEqual(read("package.json").dependencies, { shiphip: v });
+  const packages = Object.entries(read("package-lock.json").packages as Record<string, Record<string, unknown>>).filter(([k]) => k);
+  assert.equal(packages.find(([k]) => k === "node_modules/shiphip")![1].version, v);
+  for (const [name, p] of packages) {
+    assert.match(String(p.resolved), /^https:\/\/registry\.npmjs\.org\//, name);
+    assert.match(String(p.integrity), /^sha512-/, name);
+    assert.ok(!p.hasInstallScript, `${name} runs an install script`);
+  }
+});
