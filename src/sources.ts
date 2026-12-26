@@ -27,6 +27,7 @@ export type Verdict = "verified" | "needs_fixing" | "not_found" | "unsure";
 
 export const MAX_CLAIMS = 20;
 const DEADLINE_MS = 50_000;
+const WIKISOURCE_MS = 10_000;
 /** Full-text searches are slow (up to 50 s), so one call runs only a few, one at a time. */
 const MAX_FULLTEXT = 3;
 const MAX_BOOK_BYTES = 3 * 1024 * 1024;
@@ -171,6 +172,14 @@ interface State {
   link?: Part;
   work?: Part;
   archived_copy?: { snapshot_url: string; timestamp: string } | null;
+}
+
+/** The answer, or null when it fails or takes too long (a busy service can ask for a long wait before a retry). */
+function within<T>(ms: number, p: Promise<T>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([p, new Promise<null>((r) => (timer = setTimeout(() => r(null), ms)))])
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
 }
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message.slice(0, 200) : "failed");
@@ -467,10 +476,10 @@ class SourceChecker {
     };
 
     // Wikisource first: it answers in a second or two, and its texts are proofread.
-    const ws = await this.d.library.wikisourceSearch(`"${phrase}"`, 5, "en").catch(() => null);
+    const ws = await within(WIKISOURCE_MS, this.d.library.wikisourceSearch(`"${phrase}"`, 5, "en"));
     // A search hit is only a lead: read the page and look for the words.
     for (const w of (ws?.results ?? []).filter((x) => named(x) || !hasSource).slice(0, 2)) {
-      const f = await this.d.library.readText("wikisource", w.id, 0, MAX_BOOK_BYTES).then((t) => findQuote(t.text, quote)).catch(() => null);
+      const f = await within(WIKISOURCE_MS, this.d.library.readText("wikisource", w.id, 0, MAX_BOOK_BYTES).then((t) => findQuote(t.text, quote)));
       if (f?.match === "exact") return found(w.title, w.year, w.page_url, f.passage, undefined, named(w));
     }
 
