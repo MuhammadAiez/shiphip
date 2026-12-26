@@ -1,0 +1,15 @@
+{
+  "name": "shiphip",
+  "displayName": "shiphip: check your sources",
+  "version": "1.8.0",
+  "description": "Checks whether the quotes, links, papers and books in a draft are real, using the Internet Archive, Crossref, DataCite and a dozen free libraries. Also finds where a quote first appeared, archived copies for dead links, and free copies of books. No API key needed.",
+  "author": { "name": "MuhammadAiez", "url": "https://github.com/MuhammadAiez" },
+  "homepage": "https://github.com/MuhammadAiez/shiphip#readme",
+  "repository": "https://github.com/MuhammadAiez/shiphip",
+  "license": "MIT",
+  "keywords": ["citations", "fact-checking", "sources", "research", "internet-archive", "wayback-machine", "libraries", "mcp"],
+  "icon": "./icon.png",
+  "documentationUrl": "https://github.com/MuhammadAiez/shiphip#readme",
+  "supportUrl": "https://github.com/MuhammadAiez/shiphip/issues",
+  "privacyPolicyUrl": "https://github.com/MuhammadAiez/shiphip/blob/main/docs/PRIVACY.md"
+}

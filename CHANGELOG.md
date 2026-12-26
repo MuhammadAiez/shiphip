@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Claude plugin** in `plugin/`: a `check-sources` skill and the server, pinned to a published version with every dependency locked by hash. Install it with `/plugin install shiphip --marketplace MuhammadAiez/shiphip`.
+- **Claude plugin** in `plugin-full/`: a `check-sources` skill and the server, pinned to a published version with every dependency locked by hash. Install it with `/plugin install shiphip --marketplace MuhammadAiez/shiphip`.
+- **Skill-only plugin** in `plugin/` for Claude's directory, which takes local servers only from Verified organizations. The skill checks sources with Claude's own web tools, and uses the server when it is connected.
 - [Privacy policy](docs/PRIVACY.md): what is looked up where, and what stays on your computer.
 
 ## 1.8.0 (2026-12-26)
