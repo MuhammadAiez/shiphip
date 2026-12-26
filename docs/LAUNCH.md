@@ -48,7 +48,15 @@ The order matters: each step needs the one before it.
 7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the six headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
 8. **Record the demo** (30 seconds): paste a draft with one real quote, one changed word and one made-up paper, and ask "Are these sources real?" Then "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen). Put it at the top of the README.
 9. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
-10. **Claude's own directory** no longer takes local servers by themselves, but takes a plugin that includes one: a public repository folder with `.claude-plugin/plugin.json`, a README, a license and an `.mcp.json` that starts `npx -y shiphip@<exact version>`. Submit at https://claude.ai/directory/manage as "Plugin bundle" (needs a paid plan). A person reviews plugins that use npx, so allow time.
+10. **Submit the plugin to Claude's directory.** Open https://claude.ai/directory/manage (needs a paid plan), then Submit new → Plugin bundle:
+    - Repository `MuhammadAiez/shiphip`, plugin path `plugin`, branch left empty. Select Validate.
+    - Data handling: it stores no personal data on any server; it sends quotes, titles and links to the public services named in the README; logs stay on the user's computer until deleted; it isn't intended for people under 18.
+    - A person reviews plugins that install packages, so expect a wait.
+
+    After each npm release, raise the version in `plugin/.claude-plugin/plugin.json`, `plugin/.mcp.json` and `plugin/package.json`, then refresh the lockfile. `npm test` fails if they disagree:
+    ```bash
+    npm install --package-lock-only --ignore-scripts --prefix plugin
+    ```
 
 ## Phase 3: announce (Tuesday 2027-01-12, 8 to 10 am US Eastern)
 

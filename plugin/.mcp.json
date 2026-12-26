@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shiphip": {
+      "command": "npx",
+      "args": ["-y", "shiphip@1.8.0"]
+    }
+  }
+}

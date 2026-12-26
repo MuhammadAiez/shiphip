@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.8.0 (unreleased)
+## Unreleased
+
+- **Claude plugin** in `plugin/`: a `check-sources` skill and the server, pinned to a published version with every dependency locked by hash. Install it with `/plugin install shiphip --marketplace MuhammadAiez/shiphip`.
+- [Privacy policy](docs/PRIVACY.md): what is looked up where, and what stays on your computer.
+
+## 1.8.0 (2026-12-26)
 
 - **`check_sources`: are the sources in a draft real?** Paste a draft, or pass references one by one, and each quote, link, paper and book comes back as `verified`, `needs_fixing` (with what to change), `not_found` or `unsure`. 24 tools.
   - Quotes are looked for on the cited page, then in its archived copy, or in a free scan of the named book. A quote that is nearly right shows which words differ.

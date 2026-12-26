@@ -1,0 +1,10 @@
+{
+  "name": "shiphip-claude-plugin",
+  "version": "1.8.0",
+  "private": true,
+  "description": "Pins the shiphip MCP server for the Claude plugin",
+  "license": "MIT",
+  "dependencies": {
+    "shiphip": "1.8.0"
+  }
+}

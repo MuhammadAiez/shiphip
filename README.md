@@ -106,6 +106,12 @@ Needs [Node.js](https://nodejs.org) 22.9 or newer. Every client below runs the s
 ```bash
 claude mcp add shiphip -- npx -y shiphip
 ```
+
+Or install the [plugin](plugin), which adds a `/shiphip:check-sources` command (use one or the other, not both):
+
+```
+/plugin install shiphip --marketplace MuhammadAiez/shiphip
+```
 </details>
 
 <details>
@@ -276,7 +282,7 @@ Each library gets its own HTTP client with its own host allowlist and rate limit
 | Secrets | None needed. Optional library keys are read only from the environment, never returned or logged; Google Books and Europeana keys go in headers. Data files are written owner-only (on Linux and macOS), atomically |
 | Errors | Agents get short, safe messages, never stack traces |
 
-The full write-up, with the code behind each claim and the limits, is in [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md). See [SECURITY.md](SECURITY.md) to report a problem.
+The full write-up, with the code behind each claim and the limits, is in [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md). What is sent where: [docs/PRIVACY.md](docs/PRIVACY.md). See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Settings
 
@@ -343,6 +349,7 @@ src/smoke.ts       live end-to-end check
 src/test/          offline tests with a fake archive.org
 deploy/            Windows, cron and systemd scheduling examples
 examples/          a minimal programmatic MCP client
+plugin/            the Claude plugin: the check-sources skill and the server, pinned to a published version
 ```
 
 See [ROADMAP.md](ROADMAP.md) for what's next and [CONTRIBUTING.md](CONTRIBUTING.md) to help.
