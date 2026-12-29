@@ -1,0 +1,37 @@
+name: tmp windows install
+on:
+  push:
+    branches: ["claude/epic-wozniak-um60rs"]
+    paths: [".github/workflows/tmp-windows-install.yml"]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        ps: [powershell, pwsh]
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g @anthropic-ai/claude-code
+        shell: cmd
+      - name: PowerShell 5.1
+        if: matrix.ps == 'powershell'
+        shell: powershell
+        run: &body |
+          $ErrorActionPreference = 'Continue'
+          "PS $($PSVersionTable.PSVersion)"; (Get-Command claude).Source; claude --version
+          function T($n) { "exit $LASTEXITCODE"; claude mcp get shiphip 2>&1 | Out-String; claude mcp remove shiphip --scope user 2>&1 | Out-String; "=== end $n" }
+          "=== A plain"; claude mcp add --scope user shiphip -- npx -y shiphip@latest 2>&1 | Out-String; T A
+          "=== B quoted"; claude mcp add --scope user shiphip '--' npx -y shiphip@latest 2>&1 | Out-String; T B
+          "=== C claude.cmd"; claude.cmd mcp add --scope user shiphip -- npx -y shiphip@latest 2>&1 | Out-String; T C
+          "=== D no -y"; claude mcp add --scope user shiphip npx shiphip@latest 2>&1 | Out-String; T D
+          "=== E cmd /c npx"; claude mcp add --scope user shiphip '--' cmd /c npx -y shiphip@latest 2>&1 | Out-String; T E
+          exit 0
+      - name: PowerShell 7
+        if: matrix.ps == 'pwsh'
+        shell: pwsh
+        run: *body
