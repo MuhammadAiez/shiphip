@@ -31,7 +31,7 @@ No API key needed. No account. Nothing is ever written to archive.org or any lib
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```bash
-claude mcp add shiphip -- npx -y shiphip
+claude mcp add --scope user shiphip "--" npx -y shiphip
 ```
 
 Then ask:
@@ -104,8 +104,10 @@ Needs [Node.js](https://nodejs.org) 22.9 or newer. Every client below runs the s
 <summary><b>Claude Code</b></summary>
 
 ```bash
-claude mcp add shiphip -- npx -y shiphip
+claude mcp add --scope user shiphip "--" npx -y shiphip
 ```
+
+Keep the quotes around the dashes: PowerShell drops them otherwise and you get `unknown option '-y'`. `--scope user` makes shiphip available in every folder. Check it with `claude mcp list`. The first start downloads shiphip and can time out on a slow connection; if it says "Failed to connect", run the check again.
 
 Or install the [plugin](plugin-full), which adds a `/shiphip:check-sources` command (use one or the other, not both):
 

@@ -1572,3 +1572,12 @@ test("textmatch: a quote that starts mid-sentence isn't blamed for the words bef
   assert.deepEqual(end.differences, [{ draft: "need", source: "want" }], "nor for the words after it");
   assert.deepEqual(findQuote(page, "a truth universally acknowledged that a rich single man in possession of a good fortune").differences, [{ draft: "rich", source: "" }]);
 });
+
+test("docs: the install command quotes the dashes, which PowerShell drops otherwise", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  for (const f of ["README.md", "docs/DEMO.md", "docs/LAUNCH.md"]) {
+    const commands = fs.readFileSync(path.join(root, f), "utf8").match(/claude mcp add [^\n`]*/g) ?? [];
+    assert.ok(commands.length > 0, f);
+    for (const c of commands) assert.match(c, /^claude mcp add --scope user shiphip "--" npx -y shiphip(@latest)?/, f);
+  }
+});
