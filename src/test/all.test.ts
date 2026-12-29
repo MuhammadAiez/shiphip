@@ -1561,3 +1561,14 @@ test("full-text search: a refused query is tried again, then titles are searched
   await assert.rejects(search(bad.ia, "((( broken"), /refused the query/);
   assert.equal(bad.calls(), 1, "a real query mistake is not retried");
 });
+
+test("textmatch: a quote that starts mid-sentence isn't blamed for the words before it", () => {
+  const page = "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife. However little known the feelings of a man may be.";
+  const f = findQuote(page, "a single man in possession of a large fortune must be in want of a wife");
+  assert.equal(f.match, "close");
+  assert.deepEqual(f.differences, [{ draft: "large", source: "good" }]);
+  assert.match(f.passage, /a single man in possession of a good fortune/);
+  const end = findQuote(page, "must be in need of a wife");
+  assert.deepEqual(end.differences, [{ draft: "need", source: "want" }], "nor for the words after it");
+  assert.deepEqual(findQuote(page, "a truth universally acknowledged that a rich single man in possession of a good fortune").differences, [{ draft: "rich", source: "" }]);
+});

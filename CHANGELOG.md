@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.2 (2026-12-29)
+
+- **Fixed: `check_sources` blaming a quote for words it never claimed.** A misquote that starts in the middle of a sentence could also be told that the words before it "were left out". Only the words that really differ are listed now.
+- `examples/demo-draft.md`: a short draft with a misquote, a retracted paper, an invented DOI and a real source to try it on.
+
 ## 1.8.1 (2026-12-26)
 
 - **Fixed: `ia_scholar_search` failing when archive.org's full-text search is down.** That service has spells when it turns new queries away. shiphip now tries up to 3 more times, then searches titles and metadata instead and says so in a `notice`. `quote_check` and `check_sources` retry too, and say the search is busy instead of blaming the query.

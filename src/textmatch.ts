@@ -128,6 +128,16 @@ function align(q: string[], s: string[], scan: boolean): [number, number][] {
     else if (L[(i + 1) * w + j]! >= L[i * w + j + 1]!) i++;
     else j++;
   }
+  // The first match of a common word can be far too early ("a truth ... a single man"), which would
+  // report the words between as left out. Move each match as close to the next one as it can go.
+  for (let k = pairs.length - 2; k >= 0; k--) {
+    for (let j = pairs[k + 1]![1] - 1; j > pairs[k]![1]; j--) {
+      if (eq[pairs[k]![0]]![j]) {
+        pairs[k]![1] = j;
+        break;
+      }
+    }
+  }
   return pairs;
 }
 
