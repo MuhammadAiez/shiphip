@@ -38,4 +38,4 @@ jobs:
             exit 0
           fi
           npm install -g npm@11   # trusted publishing needs npm 11.5.1+; Node 22 ships npm 10
-          npm publish --access public
+          npm publish --access public --loglevel verbose   # says why, if npm refuses the trusted publisher
