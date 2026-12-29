@@ -177,6 +177,27 @@ export async function smokeMain(): Promise<void> {
     if (b.data.summary.unsure > 4) throw new Error(`${b.data.summary.unsure} of ${want.length} could not be checked`);
   });
 
+  // The draft in examples/demo-draft.md, used in the demo video: it must keep giving these answers.
+  await step("check_sources (the demo draft)", async () => {
+    const text = [
+      "# Four things I learned this year",
+      "1. Austen wrote, \"a single man in possession of a large fortune must be in want of a wife\" (https://en.wikisource.org/wiki/Pride_and_Prejudice_(1817)/Chapter_1).",
+      "2. Some bacteria can grow on arsenic instead of phosphorus (Wolfe-Simon et al., 2011, https://doi.org/10.1126/science.1197258).",
+      "3. Paper airplanes fly further in cold air (Harlan, 2018, https://doi.org/10.1038/s41586-018-9999-7).",
+      "4. Modern AI models are built on transformers (Vaswani et al., 2017, https://doi.org/10.48550/arXiv.1706.03762).",
+    ].join("\n\n");
+    const t0 = Date.now();
+    const b = body(await client.callTool({ name: "check_sources", arguments: { text } }, undefined, { timeout: 90_000 }));
+    const got = b.data.results.map((r: { verdict: string }) => r.verdict);
+    b.data.results.forEach((r: { n: number; verdict: string; why: string }) => console.log(`      ${r.n} ${r.verdict}: ${r.why.slice(0, 220)}`));
+    console.log(`      in ${Date.now() - t0} ms`);
+    const want = ["needs_fixing", "needs_fixing", "not_found", "verified"];
+    if (got.length !== want.length) throw new Error(`expected ${want.length} sources, got ${got.length}`);
+    want.forEach((w, i) => {
+      if (got[i] !== w && got[i] !== "unsure") throw new Error(`source ${i + 1}: expected ${w}, got ${got[i]}`);
+    });
+  });
+
   await step("quote_check (a truth universally acknowledged)", async () => {
     const r = (await client.callTool({ name: "quote_check", arguments: { quote: "a truth universally acknowledged", limit: 5 } }, undefined, { timeout: 90_000 })) as any;
     const b = body(r);
