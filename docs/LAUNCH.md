@@ -45,8 +45,8 @@ The order matters: each step needs the one before it.
 
 ## Phase 2: prove it (the following two weeks)
 
-7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the six headline questions from the README on a home connection. Ask 5 to 10 people to do the same and fix what trips them.
-8. **Record the demo** (30 seconds): paste a draft with one real quote, one changed word and one made-up paper, and ask "Are these sources real?" Then "Where does 'a truth universally acknowledged' first appear?" (a 1674 book, 139 years before Austen). Put it at the top of the README.
+7. **Install it yourself** from npm in Claude Code and Claude Desktop, and run the six headline questions from the README on a home connection. Find at least 3 strangers to try it (the Claude developer Discord first, then r/ClaudeAI) and fix what trips them.
+8. **Record the demo** (30 seconds): the script, the draft and the captions are in [DEMO.md](DEMO.md). Put it at the top of the README.
 9. **Submit to directories** (texts below): awesome-mcp-servers (pull request), Glama, Smithery, PulseMCP, mcp.so.
 10. **Submit the skill-only plugin to Claude's directory.** Open https://claude.ai/directory/manage (needs a paid plan), then Submit new → Plugin bundle:
     - Repository `MuhammadAiez/shiphip`, plugin path `plugin`, branch left empty. Select Validate.
@@ -67,7 +67,7 @@ Not before: late December and the first week of January are quiet, and a launch 
 - [ ] `npx -y shiphip@latest --version` works on Windows, macOS and Linux
 - [ ] CI and the live smoke test are green that morning
 - [ ] the demo is at the top of the README
-- [ ] at least 5 people outside the project have used it
+- [ ] at least 3 people outside the project have tried it (if nobody has, launch anyway)
 - [ ] you are free for the next 4 hours to answer comments
 
 **On the day:** Show HN first. Two hours later r/mcp, then X and LinkedIn. r/LocalLLaMA the next day. Rewrite the drafts below in your own words first: these communities react badly to text that reads as generated.
