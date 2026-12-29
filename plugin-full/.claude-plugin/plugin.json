@@ -1,7 +1,7 @@
 {
   "name": "shiphip",
   "displayName": "shiphip: check your sources",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Checks whether the quotes, links, papers and books in a draft are real, using the Internet Archive, Crossref, DataCite and a dozen free libraries. Also finds where a quote first appeared, archived copies for dead links, and free copies of books. No API key needed.",
   "author": { "name": "MuhammadAiez", "url": "https://github.com/MuhammadAiez" },
   "homepage": "https://github.com/MuhammadAiez/shiphip#readme",
