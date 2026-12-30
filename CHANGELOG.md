@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed the install command for Windows PowerShell.** It drops a bare `--`, so `claude mcp add` failed with `unknown option '-y'`. The instructions now quote it, and add shiphip for every folder instead of only the current one. Tested in Windows PowerShell 5.1, PowerShell 7, Command Prompt and Git Bash.
+
 ## 1.8.2 (2026-12-29)
 
 - **Fixed: `check_sources` blaming a quote for words it never claimed.** A misquote that starts in the middle of a sentence could also be told that the words before it "were left out". Only the words that really differ are listed now.

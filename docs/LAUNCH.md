@@ -96,7 +96,7 @@ Agents can also search the archive, read the text of books and newspapers by byt
 
 It also searches free libraries in one call: Project Gutenberg, Open Library, Wikisource, the Library of Congress, Standard Ebooks, LibriVox audiobooks, OpenStax and Open Textbook Library textbooks and DOAB, plus Google Books, DPLA and Europeana with free keys. It checks HathiTrust for rights, groups results by book and labels each with its license. Every library's rules are enforced in code: Gutenberg only through its weekly catalog file, the Library of Congress under its 20-requests-a-minute limit, Standard Ebooks' members-only feed only with a member's email, and the National Academies Press left out because it asks AI agents not to use its site.
 
-Install: `claude mcp add shiphip -- npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
+Install: `claude mcp add --scope user shiphip "--" npx -y shiphip` (or any MCP client). TypeScript, MIT. Feedback on the scoring and the injection heuristics is very welcome.
 
 ### Reddit (r/mcp)
 **Title:** I built an Internet Archive MCP server that vets each day's new uploads for agents

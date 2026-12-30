@@ -15,10 +15,10 @@ The draft is [`examples/demo-draft.md`](../examples/demo-draft.md). The weekly l
 
 1. Install shiphip in Claude Code and restart it:
    ```bash
-   claude mcp add shiphip -- npx -y shiphip@latest
+   claude mcp add --scope user shiphip "--" npx -y shiphip@latest
    ```
 2. Make an empty folder, save the draft in it as `draft.md`, and open Claude Code there.
-3. Run the prompt below once. When Claude asks to use `check_sources`, choose the option that doesn't ask again. This also makes the second run faster.
+3. Type `/mcp` and check that shiphip is connected. Then run the prompt below once. Claude should call `check_sources` directly, with no shell commands. When Claude asks to use `check_sources`, choose the option that doesn't ask again. This also makes the second run faster.
 4. Type `/clear`. Make the text large (about 20 points), close other windows and turn off notifications.
 
 The prompt:
